@@ -24,6 +24,7 @@ function grade(progress) {
 
 function tagsOf(entry) {
   if (Array.isArray(entry.audiences) && entry.audiences.length) return entry.audiences
+  if (Array.isArray(entry.events) && entry.events.length) return entry.events
   return entry.audience ? [entry.audience] : []
 }
 
