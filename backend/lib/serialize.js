@@ -14,6 +14,22 @@ export function serializeBook(book) {
   }
 }
 
+export function serializeCommentary(commentary) {
+  if (!commentary) return null
+  const data = typeof commentary.toObject === 'function' ? commentary.toObject() : commentary
+  return {
+    id: data.id,
+    title: data.title,
+    author: data.author,
+    custom: Boolean(data.custom),
+    pdf: Boolean(data.pdf),
+    pages: data.pages || 0,
+    searchable: Boolean(data.searchable),
+    fileUrl: data.pdf ? `/commentaries/${data.id}/file` : undefined,
+    createdAt: data.createdAt,
+  }
+}
+
 export function serializeBibleBook(book) {
   if (!book) return null
   const data = typeof book.toObject === 'function' ? book.toObject() : book

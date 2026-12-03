@@ -6,10 +6,13 @@ import { CONFIG_DEFAULTS } from '../constants/defaults.js'
 import { BibleBook } from '../schema/BibleBook.js'
 import { Book } from '../schema/Book.js'
 import { BookProgress } from '../schema/BookProgress.js'
+import { Commentary } from '../schema/Commentary.js'
+import { CommentaryPage } from '../schema/CommentaryPage.js'
+import { extractPdfPages } from '../lib/pdf-text.js'
 import { asyncHandler, badRequest, forbidden, notFound } from '../lib/errors.js'
 import { getConfig, setConfig } from '../lib/config.js'
 import { deleteFile, uploadImage, uploadPdf } from '../lib/gridfs.js'
-import { serializeBibleBook, serializeBook } from '../lib/serialize.js'
+import { serializeBibleBook, serializeBook, serializeCommentary } from '../lib/serialize.js'
 import { events, integer, requiredText } from '../lib/validation.js'
 
 export const adminRouter = Router()
@@ -103,6 +106,94 @@ adminRouter.delete(
     await Promise.all([
       Book.deleteOne({ _id: book._id }),
       BookProgress.deleteMany({ bookId: book.id }),
+    ])
+    res.json({ ok: true })
+  }),
+)
+
+async function createCommentary({ pdf, title, author, userId }) {
+  const extracted = await extractPdfPages(pdf.buffer)
+  const pages = extracted.pages
+    .map((text, index) => ({ page: index + 1, text }))
+    .filter((page) => page.text.length > 0)
+
+  if (!pages.length) {
+    throw badRequest('This PDF has no searchable text. It may be a scanned document. Upload a text-based PDF.')
+  }
+
+  const id = `commentary-${randomUUID()}`
+  const fileId = await uploadPdf(pdf.buffer, pdf.originalname, {
+    commentaryId: id,
+    uploadedBy: userId,
+  })
+
+  try {
+    const commentary = await Commentary.create({
+      id,
+      title,
+      author,
+      custom: true,
+      pdf: true,
+      fileId,
+      pages: extracted.totalPages,
+      searchable: true,
+      createdBy: userId,
+    })
+
+    for (let index = 0; index < pages.length; index += 200) {
+      await CommentaryPage.insertMany(
+        pages.slice(index, index + 200).map((page) => ({ ...page, commentaryId: id })),
+        { ordered: false },
+      )
+    }
+
+    return commentary
+  } catch (error) {
+    await Promise.all([
+      deleteFile(fileId.toString()),
+      CommentaryPage.deleteMany({ commentaryId: id }),
+      Commentary.deleteOne({ id }),
+    ])
+    throw error
+  }
+}
+
+adminRouter.get(
+  '/commentaries',
+  asyncHandler(async (_req, res) => {
+    const commentaries = await Commentary.find().sort({ custom: 1, title: 1 }).lean()
+    res.json({ commentaries: commentaries.map(serializeCommentary) })
+  }),
+)
+
+adminRouter.post(
+  '/commentaries',
+  runUpload,
+  asyncHandler(async (req, res) => {
+    const pdf = req.files?.file?.[0]
+    if (!pdf) throw badRequest('A PDF file is required')
+
+    const commentary = await createCommentary({
+      pdf,
+      title: requiredText(req.body.title, 'Title'),
+      author: String(req.body.author || '').trim() || 'Unknown',
+      userId: req.user.id,
+    })
+
+    res.status(201).json({ commentary: serializeCommentary(commentary) })
+  }),
+)
+
+adminRouter.delete(
+  '/commentaries/:id',
+  asyncHandler(async (req, res) => {
+    const commentary = await Commentary.findOne({ id: req.params.id })
+    if (!commentary) throw notFound('Commentary not found')
+
+    await Promise.all([
+      commentary.fileId ? deleteFile(commentary.fileId.toString()) : Promise.resolve(),
+      CommentaryPage.deleteMany({ commentaryId: commentary.id }),
+      Commentary.deleteOne({ _id: commentary._id }),
     ])
     res.json({ ok: true })
   }),

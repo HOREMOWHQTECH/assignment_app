@@ -6,12 +6,15 @@ import { env } from './lib/env.js'
 import { connectDB } from './lib/db.js'
 import { errorHandler, notFoundHandler } from './lib/errors.js'
 import { seedDatabase } from './scripts/seed.js'
+import { CommentaryPage } from './schema/CommentaryPage.js'
 
 import { adminRouter } from './routes/admin.js'
 import { authRouter } from './routes/auth.js'
 import { bibleRouter } from './routes/bible.js'
 import { booksRouter } from './routes/books.js'
+import { commentariesRouter } from './routes/commentaries.js'
 import { dashboardRouter } from './routes/dashboard.js'
+import { fastingRouter } from './routes/fasting.js'
 import { logsRouter } from './routes/logs.js'
 import { messagesRouter } from './routes/messages.js'
 import { prayerRouter } from './routes/prayer.js'
@@ -47,6 +50,7 @@ app.use('/api/auth', authRouter)
 app.use('/api/bible', bibleRouter)
 app.use('/api/bible-study', bibleRouter)
 app.use('/api/books', booksRouter)
+app.use('/api/commentaries', commentariesRouter)
 app.use('/api/messages', messagesRouter)
 app.use('/api/souls', soulsRouter)
 app.use('/api/prayer', prayerRouter)
@@ -56,6 +60,7 @@ app.use('/api/voice', voiceRouter)
 app.use('/api/reports', reportsRouter)
 app.use('/api/dashboard/logs', logsRouter)
 app.use('/api/dashboard', dashboardRouter)
+app.use('/api/fasting', fastingRouter)
 app.use('/api/logs', logsRouter)
 
 app.use(notFoundHandler)
@@ -68,6 +73,8 @@ async function start() {
   } else {
     await connectDB()
   }
+
+  await CommentaryPage.init()
 
   const server = app.listen(env.port, () => {
     console.log(`HOREMOW API listening on http://localhost:${env.port}/api`)

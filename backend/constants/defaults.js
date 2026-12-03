@@ -13,12 +13,15 @@ export const BENCHMARKS = { ...ZERO_TARGETS }
 
 export const SOUL_TARGETS = { ...ZERO_TARGETS }
 
-export const PRAYER_TARGETS = { ...ZERO_TARGETS }
+export const PRAYER_TARGETS = { leaders: 0, members: 0 }
+
+export const FASTING_TARGETS = { general: 2, women: 2, ministries: 2, youth: 2 }
 
 export const APP_SETTINGS = {
   modules: {
     bibleStudy: true,
     books: true,
+    commentaries: true,
     messages: true,
     soulWinning: true,
     prayer: true,
@@ -30,5 +33,6 @@ export const CONFIG_DEFAULTS = {
   benchmarks: BENCHMARKS,
   'soul-targets': SOUL_TARGETS,
   'prayer-targets': PRAYER_TARGETS,
+  'fasting-targets': FASTING_TARGETS,
   settings: APP_SETTINGS,
 }

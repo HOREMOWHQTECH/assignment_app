@@ -4,9 +4,11 @@ import { BibleBook } from '../schema/BibleBook.js'
 import { BibleProgress } from '../schema/BibleProgress.js'
 import { Book } from '../schema/Book.js'
 import { BookProgress } from '../schema/BookProgress.js'
+import { FastingEntry } from '../schema/FastingEntry.js'
 import { Message } from '../schema/Message.js'
 import { PrayerSession } from '../schema/PrayerSession.js'
 import { Soul } from '../schema/Soul.js'
+import { User } from '../schema/User.js'
 import { getConfig } from './config.js'
 
 const DAYS = 365
@@ -61,19 +63,35 @@ export async function computeStreak(userId) {
 }
 
 export async function computeReport(userId, filterKey = null) {
-  const [bibleBooks, books, bibleDoc, bookDocs, messages, souls, sessions, benchmarks, soulTargets, prayerTargets] =
-    await Promise.all([
-      BibleBook.find().lean(),
-      Book.find().lean(),
-      BibleProgress.findOne({ user: userId }).lean(),
-      BookProgress.find({ user: userId }).lean(),
-      Message.find({ user: userId }).lean(),
-      Soul.find({ user: userId }).lean(),
-      PrayerSession.find({ user: userId }).lean(),
-      getConfig('benchmarks'),
-      getConfig('soul-targets'),
-      getConfig('prayer-targets'),
-    ])
+  const [
+    bibleBooks,
+    books,
+    bibleDoc,
+    bookDocs,
+    messages,
+    souls,
+    sessions,
+    fasts,
+    benchmarks,
+    soulTargets,
+    prayerTargets,
+    fastingTargets,
+    user,
+  ] = await Promise.all([
+    BibleBook.find().lean(),
+    Book.find().lean(),
+    BibleProgress.findOne({ user: userId }).lean(),
+    BookProgress.find({ user: userId }).lean(),
+    Message.find({ user: userId }).lean(),
+    Soul.find({ user: userId }).lean(),
+    PrayerSession.find({ user: userId }).lean(),
+    FastingEntry.find({ user: userId }).lean(),
+    getConfig('benchmarks'),
+    getConfig('soul-targets'),
+    getConfig('prayer-targets'),
+    getConfig('fasting-targets'),
+    User.findById(userId).select('role').lean(),
+  ])
 
   const bibleMap = {}
   for (const entry of bibleDoc?.entries || []) {
@@ -114,14 +132,28 @@ export async function computeReport(userId, filterKey = null) {
     return { key, label: LABELS[key], logged, target, p: pct(logged, target) }
   })
 
-  let prayLogged = 0
-  let prayTarget = 0
-  const prayerRows = EVENT_KEYS.map((key) => {
-    const minutes = countByEvent(sessions, key, filterKey, (entry) => secondsOf(entry) / 60)
-    const target = (prayerTargets?.[key] || 0) * DAYS
-    prayLogged += minutes
-    prayTarget += target
-    return { key, label: LABELS[key], logged: minutes, target, p: pct(minutes, target) }
+  const prayerRole = user?.role === 'leader' || user?.role === 'admin' ? 'leaders' : 'members'
+  const dailyPrayTarget = prayerTargets?.[prayerRole] || 0
+  const prayTarget = dailyPrayTarget * DAYS
+  const prayLogged = sessions
+    .filter((session) => !filterKey || tagsOf(session).includes(filterKey))
+    .reduce((sum, session) => sum + secondsOf(session) / 60, 0)
+
+  const monthStart = new Date()
+  monthStart.setUTCDate(1)
+  monthStart.setUTCHours(0, 0, 0, 0)
+  const monthFasts = fasts.filter(
+    (entry) =>
+      new Date(entry.date) >= monthStart && (!filterKey || tagsOf(entry).includes(filterKey)),
+  )
+  let fastLogged = 0
+  let fastTarget = 0
+  const fastingRows = EVENT_KEYS.map((key) => {
+    const logged = countByEvent(monthFasts, key, null)
+    const target = fastingTargets?.[key] || 0
+    fastLogged += logged
+    fastTarget += target
+    return { key, label: LABELS[key], logged, target, p: pct(logged, target) }
   })
 
   const categories = [
@@ -148,10 +180,15 @@ export async function computeReport(userId, filterKey = null) {
       rows: soulRows,
     },
     {
-      name: 'Prayer & Fasting',
-      detail: `${Math.round(prayLogged / 60)}h / ${Math.round(prayTarget / 60)}h prayed`,
+      name: 'Prayer',
+      detail: `${Math.round(prayLogged / 60)}h / ${Math.round(prayTarget / 60)}h prayed · ${dailyPrayTarget} min/day ${prayerRole === 'leaders' ? 'leader' : 'member'} target`,
       pct: pct(prayLogged, prayTarget),
-      rows: prayerRows,
+    },
+    {
+      name: 'Fasting',
+      detail: `${fastLogged}/${fastTarget} fasts this month`,
+      pct: pct(fastLogged, fastTarget),
+      rows: fastingRows,
     },
   ]
 

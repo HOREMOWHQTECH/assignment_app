@@ -26,7 +26,7 @@ dashboardRouter.get(
     if (!user) throw notFound('User not found')
 
     const profile = sanitizeUser(user)
-    const roleLabels = { admin: 'Administrator', leader: 'Leader', member: 'General Member / Delegate' }
+    const roleLabels = { admin: 'Administrator', leader: 'Leader', member: 'General Member' }
     const focus = [...report.categories].sort((a, b) => a.pct - b.pct).slice(0, 2).map((category) => category.name)
 
     res.json({

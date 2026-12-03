@@ -1,0 +1,18 @@
+import { Schema, model } from 'mongoose'
+
+const commentarySchema = new Schema(
+  {
+    id: { type: String, required: true, unique: true },
+    title: { type: String, required: true, trim: true },
+    author: { type: String, default: 'Unknown', trim: true },
+    custom: { type: Boolean, default: true },
+    pdf: { type: Boolean, default: false },
+    fileId: { type: Schema.Types.ObjectId },
+    pages: { type: Number, default: 0 },
+    searchable: { type: Boolean, default: false },
+    createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
+  },
+  { timestamps: true },
+)
+
+export const Commentary = model('Commentary', commentarySchema)
