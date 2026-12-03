@@ -7,11 +7,13 @@ export const EVENT_FILTERS = [
   { value: 'youth', label: 'Youth' },
 ]
 
-export const BENCHMARKS = { general: 40, women: 30, ministries: 20, youth: 60 }
+const ZERO_TARGETS = { general: 0, women: 0, ministries: 0, youth: 0 }
 
-export const SOUL_TARGETS = { general: 50, women: 30, ministries: 20, youth: 60 }
+export const BENCHMARKS = { ...ZERO_TARGETS }
 
-export const PRAYER_TARGETS = { general: 60, women: 60, ministries: 90, youth: 60 }
+export const SOUL_TARGETS = { ...ZERO_TARGETS }
+
+export const PRAYER_TARGETS = { ...ZERO_TARGETS }
 
 export const APP_SETTINGS = {
   modules: {

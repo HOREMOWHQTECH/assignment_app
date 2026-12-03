@@ -5,6 +5,8 @@ const userSchema = new Schema(
     name: { type: String, required: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     passwordHash: { type: String, select: false },
+    // Google-created accounts start without a password the user can type.
+    passwordSet: { type: Boolean, default: true },
     googleId: { type: String, unique: true, sparse: true },
     role: { type: String, enum: ['member', 'leader', 'admin'], default: 'member' },
     country: { type: String, default: '' },

@@ -95,6 +95,7 @@ authRouter.post(
         googleId: payload.sub,
         role: 'member',
         passwordHash: await bcrypt.hash(randomBytes(32).toString('hex'), 10),
+        passwordSet: false,
       })
     }
 
@@ -145,6 +146,12 @@ authRouter.patch(
       if (event && !EVENT_KEYS.includes(event)) throw badRequest('Invalid event')
       patch.event = event
     }
+    if (req.body.role !== undefined) {
+      if (user.role === 'admin') throw badRequest('Admin accounts cannot change their own role')
+      const role = String(req.body.role)
+      if (!['member', 'leader'].includes(role)) throw badRequest('Invalid role')
+      patch.role = role
+    }
     if (req.body.email !== undefined) {
       const email = normalizeEmail(req.body.email)
       if (!isEmail(email)) throw badRequest('A valid email address is required')
@@ -166,16 +173,21 @@ authRouter.patch(
   asyncHandler(async (req, res) => {
     const user = await User.findById(req.user.id).select('+passwordHash')
     if (!user) throw notFound('User not found')
-    if (!user.passwordHash) throw badRequest('This account does not have a password to change')
 
-    const currentPassword = String(req.body.currentPassword || '')
     const newPassword = String(req.body.newPassword || '')
-    if (!currentPassword || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
-      throw unauthorized('Current password is incorrect')
-    }
     if (newPassword.length < 6) throw badRequest('New password must be at least 6 characters')
 
+    // Google-created accounts can set a password without an existing one.
+    const hasPassword = Boolean(user.passwordHash) && user.passwordSet !== false
+    if (hasPassword) {
+      const currentPassword = String(req.body.currentPassword || '')
+      if (!currentPassword || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
+        throw unauthorized('Current password is incorrect')
+      }
+    }
+
     user.passwordHash = await bcrypt.hash(newPassword, 10)
+    user.passwordSet = true
     await user.save()
     res.json({ ok: true })
   }),

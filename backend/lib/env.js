@@ -15,7 +15,7 @@ export const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
   googleClientId: process.env.GOOGLE_CLIENT_ID || '',
-  maxUploadMb: number(process.env.MAX_UPLOAD_MB, 20),
+  maxUploadMb: number(process.env.MAX_UPLOAD_MB, 50),
   autoSeed: process.env.AUTO_SEED !== 'false',
 }
 

@@ -4,6 +4,7 @@ import { Book } from '../schema/Book.js'
 import { BookProgress } from '../schema/BookProgress.js'
 import { asyncHandler, badRequest, notFound } from '../lib/errors.js'
 import { streamImage, streamPdf } from '../lib/gridfs.js'
+import { integer } from '../lib/validation.js'
 import { serializeBook } from '../lib/serialize.js'
 
 export const booksRouter = Router()
@@ -27,6 +28,7 @@ function progressView(doc) {
   return {
     chapter: doc?.chapter || 0,
     page: doc?.page || 0,
+    percent: doc?.percent || 0,
     completed: Boolean(doc?.completed),
     lastRead: doc?.lastRead || null,
   }
@@ -59,7 +61,7 @@ booksRouter.get(
   asyncHandler(async (req, res) => {
     const book = await findBook(req.params.id)
     if (!book.pdf || !book.fileId) throw notFound('This book has no uploaded PDF')
-    const streamed = await streamPdf(book.fileId.toString(), res)
+    const streamed = await streamPdf(book.fileId.toString(), req, res)
     if (!streamed) throw notFound('PDF file not found')
   }),
 )
@@ -69,7 +71,7 @@ booksRouter.get(
   asyncHandler(async (req, res) => {
     const book = await findBook(req.params.id)
     if (!book.coverFileId) throw notFound('This book has no cover image')
-    const streamed = await streamImage(book.coverFileId.toString(), res)
+    const streamed = await streamImage(book.coverFileId.toString(), req, res)
     if (!streamed) throw notFound('Cover image not found')
   }),
 )
@@ -89,7 +91,15 @@ booksRouter.patch(
     await findBook(req.params.id)
     const doc = await findProgress(req, req.params.id, true)
 
-    if (req.body.completed !== undefined) doc.completed = Boolean(req.body.completed)
+    if (req.body.completed !== undefined) {
+      doc.completed = Boolean(req.body.completed)
+      if (doc.completed) doc.percent = 100
+    }
+    if (req.body.percent !== undefined) {
+      doc.percent = Math.min(100, integer(req.body.percent, 'Percent'))
+    }
+    if (req.body.page !== undefined) doc.page = integer(req.body.page, 'Page')
+    if (req.body.chapter !== undefined) doc.chapter = integer(req.body.chapter, 'Chapter')
 
     doc.lastRead = Date.now()
     await doc.save()
@@ -103,6 +113,7 @@ booksRouter.post(
     await findBook(req.params.id)
     const doc = await findProgress(req, req.params.id, true)
     doc.completed = req.body.completed === undefined ? true : Boolean(req.body.completed)
+    if (doc.completed) doc.percent = 100
     doc.lastRead = Date.now()
     await doc.save()
     res.json(progressView(doc))

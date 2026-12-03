@@ -16,6 +16,7 @@ const bookProgressSchema = new Schema(
     bookId: { type: String, required: true },
     chapter: { type: Number, default: 0 },
     page: { type: Number, default: 0 },
+    percent: { type: Number, default: 0 },
     completed: { type: Boolean, default: false },
     lastRead: { type: Number, default: Date.now },
     highlights: { type: [highlightSchema], default: [] },

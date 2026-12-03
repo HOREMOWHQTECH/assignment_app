@@ -21,7 +21,7 @@ Copy `.env.example` to `.env` before starting:
 - `JWT_SECRET` — a long random secret for sign-in tokens.
 - `CLIENT_ORIGIN` — frontend address, `http://localhost:5173` by default.
 - `GOOGLE_CLIENT_ID` — only needed for Google sign-in.
-- `MAX_UPLOAD_MB` — largest book or cover upload, 20 MB by default.
+- `MAX_UPLOAD_MB` — largest book or cover upload, 50 MB by default.
 - `AUTO_SEED` — set to `false` to skip seeding on startup.
 
 Set `API_BASE_URL=http://localhost:4000/api` in `frontend/.env` so the client can find this API.

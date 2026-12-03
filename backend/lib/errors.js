@@ -22,6 +22,11 @@ export function notFoundHandler(_req, res) {
 }
 
 export function errorHandler(err, _req, res, _next) {
+  if (err.name === 'MulterError' && err.code === 'LIMIT_FILE_SIZE') {
+    return res.status(400).json({
+      message: `File is too large. The maximum upload size is ${env.maxUploadMb} MB.`,
+    })
+  }
   if (err.name === 'MulterError' || err.name === 'ValidationError' || err.name === 'CastError') {
     return res.status(400).json({ message: err.message })
   }
