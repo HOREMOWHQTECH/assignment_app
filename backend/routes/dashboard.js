@@ -28,6 +28,10 @@ dashboardRouter.get(
     const profile = sanitizeUser(user)
     const roleLabels = { admin: 'Administrator', leader: 'Leader', member: 'General Member' }
     const focus = [...report.categories].sort((a, b) => a.pct - b.pct).slice(0, 2).map((category) => category.name)
+    const eventFilters =
+      profile.gender === 'male' && user.role !== 'admin'
+        ? EVENT_FILTERS.filter((filter) => filter.value !== 'women')
+        : EVENT_FILTERS
 
     res.json({
       user: {
@@ -42,8 +46,8 @@ dashboardRouter.get(
       },
       streak,
       filters: {
-        events: EVENT_FILTERS,
-        audiences: EVENT_FILTERS,
+        events: eventFilters,
+        audiences: eventFilters,
         event: eventKey || 'general',
         audience: audienceKey || 'general',
       },

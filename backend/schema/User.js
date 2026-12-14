@@ -9,6 +9,7 @@ const userSchema = new Schema(
     passwordSet: { type: Boolean, default: true },
     googleId: { type: String, unique: true, sparse: true },
     role: { type: String, enum: ['member', 'leader', 'admin'], default: 'member' },
+    gender: { type: String, enum: ['female', 'male', ''], default: '' },
     country: { type: String, default: '' },
     state: { type: String, default: '' },
     event: { type: String, default: '' },

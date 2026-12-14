@@ -15,6 +15,10 @@ export const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
   googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+  resendApiKey: process.env.RESEND_API_KEY || '',
+  emailFrom: process.env.EMAIL_FROM || 'HOREMOW <no-reply@horemow.org>',
+  passwordResetUrl: process.env.PASSWORD_RESET_URL || 'horemow://reset-password',
+  passwordResetMinutes: number(process.env.PASSWORD_RESET_MINUTES, 30),
   maxUploadMb: number(process.env.MAX_UPLOAD_MB, 50),
   autoSeed: process.env.AUTO_SEED !== 'false',
 }

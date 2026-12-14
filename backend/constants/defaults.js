@@ -17,6 +17,13 @@ export const PRAYER_TARGETS = { leaders: 0, members: 0 }
 
 export const FASTING_TARGETS = { general: 2, women: 2, ministries: 2, youth: 2 }
 
+export const EVENT_TARGETS = {
+  general: { startDate: '', endDate: '', leaders: 0, members: 0 },
+  women: { startDate: '', endDate: '', leaders: 0, members: 0 },
+  ministries: { startDate: '', endDate: '', leaders: 0, members: 0 },
+  youth: { startDate: '', endDate: '', leaders: 0, members: 0 },
+}
+
 export const APP_SETTINGS = {
   modules: {
     bibleStudy: true,
@@ -34,5 +41,6 @@ export const CONFIG_DEFAULTS = {
   'soul-targets': SOUL_TARGETS,
   'prayer-targets': PRAYER_TARGETS,
   'fasting-targets': FASTING_TARGETS,
+  'event-targets': EVENT_TARGETS,
   settings: APP_SETTINGS,
 }

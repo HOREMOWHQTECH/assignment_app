@@ -1,6 +1,5 @@
 import { pathToFileURL } from 'node:url'
 import { connectDB, disconnectDB } from '../lib/db.js'
-import { BIBLE_BOOKS } from '../constants/bible-books.js'
 import { CONFIG_DEFAULTS } from '../constants/defaults.js'
 import { BibleBook } from '../schema/BibleBook.js'
 import { Book } from '../schema/Book.js'
@@ -14,17 +13,17 @@ export async function seedDatabase() {
   await Book.deleteMany({ custom: { $ne: true } })
   const realBookIds = await Book.distinct('id', { custom: true })
   await BookProgress.deleteMany({ bookId: { $nin: realBookIds } })
+  await BibleBook.deleteMany({ custom: { $ne: true } })
   await User.updateMany(
     { event: 'December (General) Conference' },
     { $set: { event: '' } },
   )
 
-  await Promise.all([
-    ...BIBLE_BOOKS.map((book) => BibleBook.updateOne({ id: book.id }, { $set: book }, { upsert: true })),
-    ...Object.entries(CONFIG_DEFAULTS).map(([key, value]) =>
+  await Promise.all(
+    Object.entries(CONFIG_DEFAULTS).map(([key, value]) =>
       Setting.updateOne({ key }, { $setOnInsert: { value } }, { upsert: true }),
     ),
-  ])
+  )
 
   return true
 }
@@ -32,7 +31,7 @@ export async function seedDatabase() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     await seedDatabase()
-    console.log('Seed complete: Bible books and admin config are ready.')
+    console.log('Seed complete: admin config is ready.')
   } catch (error) {
     console.error('Seed failed:', error)
     process.exitCode = 1

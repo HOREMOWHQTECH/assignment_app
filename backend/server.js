@@ -7,6 +7,7 @@ import { connectDB } from './lib/db.js'
 import { errorHandler, notFoundHandler } from './lib/errors.js'
 import { seedDatabase } from './scripts/seed.js'
 import { CommentaryPage } from './schema/CommentaryPage.js'
+import { PasswordResetToken } from './schema/PasswordResetToken.js'
 
 import { adminRouter } from './routes/admin.js'
 import { authRouter } from './routes/auth.js'
@@ -75,6 +76,7 @@ async function start() {
   }
 
   await CommentaryPage.init()
+  await PasswordResetToken.init()
 
   const server = app.listen(env.port, () => {
     console.log(`HOREMOW API listening on http://localhost:${env.port}/api`)

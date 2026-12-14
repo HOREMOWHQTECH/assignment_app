@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import { protect, requireAdmin } from '../auth/index.js'
 import { uploadBookFiles } from '../lib/upload.js'
-import { CONFIG_DEFAULTS } from '../constants/defaults.js'
+import { BIBLE_BOOKS } from '../constants/bible-books.js'
+import { CONFIG_DEFAULTS, EVENT_KEYS } from '../constants/defaults.js'
 import { BibleBook } from '../schema/BibleBook.js'
 import { Book } from '../schema/Book.js'
 import { BookProgress } from '../schema/BookProgress.js'
@@ -32,6 +33,38 @@ function parseAudiences(value) {
     }
   }
   return ['general']
+}
+
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
+
+function normalizeDateField(value, label) {
+  const text = String(value ?? '').trim()
+  if (!text) return ''
+  if (!DATE_ONLY.test(text)) throw badRequest(`${label} must use YYYY-MM-DD`)
+  const date = new Date(`${text}T00:00:00.000Z`)
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== text) {
+    throw badRequest(`${label} is not a valid date`)
+  }
+  return text
+}
+
+function sanitizeEventTargets(value) {
+  const result = {}
+  for (const key of EVENT_KEYS) {
+    const entry = value?.[key] && typeof value[key] === 'object' ? value[key] : {}
+    const startDate = normalizeDateField(entry.startDate, `${key} start date`)
+    const endDate = normalizeDateField(entry.endDate, `${key} end date`)
+    if (startDate && endDate && endDate < startDate) {
+      throw badRequest(`${key} end date must be on or after the start date`)
+    }
+    result[key] = {
+      startDate,
+      endDate,
+      leaders: integer(entry.leaders ?? 0, `${key} leader target`, { min: 0 }),
+      members: integer(entry.members ?? 0, `${key} member target`, { min: 0 }),
+    }
+  }
+  return result
 }
 
 function runUpload(req, res, next) {
@@ -211,14 +244,24 @@ adminRouter.post(
   '/bible-books',
   asyncHandler(async (req, res) => {
     const name = requiredText(req.body.name, 'Book name')
-    const chapters = integer(req.body.chapters, 'Chapters', { min: 1 })
-    if (await BibleBook.exists({ name })) throw badRequest('This Bible book already exists')
+    const known = BIBLE_BOOKS.find((book) => book.name.toLowerCase() === name.toLowerCase())
+
+    const existing = await BibleBook.findOne({ name })
+    if (existing) {
+      if (existing.custom) throw badRequest('This Bible book already exists')
+      existing.custom = true
+      existing.chapters = known?.chapters || existing.chapters || 1
+      existing.testament = known?.testament || existing.testament || 'custom'
+      await existing.save()
+      res.json({ book: serializeBibleBook(existing) })
+      return
+    }
 
     const book = await BibleBook.create({
       id: `custom-${randomUUID()}`,
       name,
-      chapters,
-      testament: 'custom',
+      chapters: known?.chapters || 1,
+      testament: known?.testament || 'custom',
       custom: true,
     })
     res.status(201).json({ book: serializeBibleBook(book) })
@@ -251,6 +294,7 @@ adminRouter.put(
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
       throw badRequest('A configuration object is required')
     }
-    res.json({ value: await setConfig(req.params.key, req.body) })
+    const value = req.params.key === 'event-targets' ? sanitizeEventTargets(req.body) : req.body
+    res.json({ value: await setConfig(req.params.key, value) })
   }),
 )

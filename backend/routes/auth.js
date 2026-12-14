@@ -1,20 +1,33 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import { OAuth2Client } from 'google-auth-library'
 import { Router } from 'express'
 import { env } from '../lib/env.js'
 import { EVENT_KEYS } from '../constants/defaults.js'
 import { protect, signToken } from '../auth/index.js'
+import { PasswordResetToken } from '../schema/PasswordResetToken.js'
 import { TokenDenylist } from '../schema/TokenDenylist.js'
 import { User } from '../schema/User.js'
 import { asyncHandler, badRequest, conflict, notFound, unauthorized } from '../lib/errors.js'
+import { sendPasswordResetEmail } from '../lib/email.js'
 import { isEmail, normalizeEmail, optionalText, requiredText, sanitizeUser } from '../lib/validation.js'
 
 export const authRouter = Router()
 const googleClient = env.googleClientId ? new OAuth2Client(env.googleClientId) : null
+const GENDERS = ['female', 'male']
 
 function authResponse(user) {
   return { token: signToken(user), user: sanitizeUser(user) }
+}
+
+function resetTokenHash(token) {
+  return createHash('sha256').update(token).digest('hex')
+}
+
+function requiredGender(value) {
+  const gender = String(value || '').trim().toLowerCase()
+  if (!GENDERS.includes(gender)) throw badRequest('Please select male or female')
+  return gender
 }
 
 authRouter.post(
@@ -30,6 +43,8 @@ authRouter.post(
     const role = req.body.role || 'member'
     if (!['member', 'leader'].includes(role)) throw badRequest('Invalid role')
 
+    const gender = requiredGender(req.body.gender)
+
     if (await User.exists({ email })) throw conflict('An account with this email already exists')
 
     const user = await User.create({
@@ -37,6 +52,8 @@ authRouter.post(
       email,
       passwordHash: await bcrypt.hash(password, 10),
       role,
+      gender,
+      event: gender === 'female' ? 'women' : '',
       country: optionalText(req.body.country, 100),
       state: optionalText(req.body.state, 100),
       chapter: requiredText(req.body.chapter, 'Chapter'),
@@ -60,6 +77,69 @@ authRouter.post(
     }
 
     res.json(authResponse(user))
+  }),
+)
+
+authRouter.post(
+  '/forgot-password',
+  asyncHandler(async (req, res) => {
+    const email = normalizeEmail(req.body.email)
+    if (!isEmail(email)) throw badRequest('Enter a valid email address')
+
+    const user = await User.findOne({ email })
+    if (user) {
+      const token = randomBytes(32).toString('hex')
+      const expiresAt = new Date(Date.now() + env.passwordResetMinutes * 60 * 1000)
+
+      await PasswordResetToken.deleteMany({ user: user._id })
+      await PasswordResetToken.create({
+        user: user._id,
+        tokenHash: resetTokenHash(token),
+        expiresAt,
+      })
+
+      const resetUrl = `${env.passwordResetUrl}?token=${encodeURIComponent(token)}`
+      try {
+        await sendPasswordResetEmail({ to: user.email, name: user.name, resetUrl })
+      } catch (error) {
+        await PasswordResetToken.deleteMany({ user: user._id })
+        console.error('Password reset email could not be sent:', error.message)
+      }
+    }
+
+    res.json({
+      ok: true,
+      message: 'If that email is on our list, a reset link is on its way. Check your inbox and spam folder.',
+    })
+  }),
+)
+
+authRouter.post(
+  '/reset-password',
+  asyncHandler(async (req, res) => {
+    const token = String(req.body.token || '').trim()
+    const newPassword = String(req.body.newPassword || '')
+    if (!token) throw badRequest('This reset link is incomplete. Request a new one.')
+    if (newPassword.length < 6) throw badRequest('New password must be at least 6 characters')
+
+    const reset = await PasswordResetToken.findOne({
+      tokenHash: resetTokenHash(token),
+      expiresAt: { $gt: new Date() },
+    })
+    if (!reset) throw badRequest('This reset link is invalid or has expired. Request a new one.')
+
+    const user = await User.findById(reset.user).select('+passwordHash')
+    if (!user) {
+      await PasswordResetToken.deleteMany({ user: reset.user })
+      throw badRequest('This reset link is invalid or has expired. Request a new one.')
+    }
+
+    user.passwordHash = await bcrypt.hash(newPassword, 10)
+    user.passwordSet = true
+    await user.save()
+    await PasswordResetToken.deleteMany({ user: user._id })
+
+    res.json({ ok: true })
   }),
 )
 
@@ -140,6 +220,11 @@ authRouter.patch(
     if (req.body.zone !== undefined) patch.zone = requiredText(req.body.zone, 'Zone')
     for (const field of ['country', 'state']) {
       if (req.body[field] !== undefined) patch[field] = optionalText(req.body[field], 200)
+    }
+    if (req.body.gender !== undefined) {
+      const gender = requiredGender(req.body.gender)
+      patch.gender = gender
+      if (gender === 'female' && !user.event) patch.event = 'women'
     }
     if (req.body.event !== undefined) {
       const event = optionalText(req.body.event, 100)

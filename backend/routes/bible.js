@@ -20,7 +20,7 @@ function groupProgress(entries = []) {
 bibleRouter.get(
   '/books',
   asyncHandler(async (_req, res) => {
-    const books = await BibleBook.find().sort({ custom: 1, chapters: -1 }).lean()
+    const books = await BibleBook.find({ custom: true }).sort({ name: 1 }).lean()
     res.json({ books: books.map(serializeBibleBook) })
   }),
 )

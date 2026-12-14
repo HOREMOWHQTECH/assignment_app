@@ -39,6 +39,74 @@ function secondsOf(entry) {
   return Math.round((entry.minutes || 0) * 60)
 }
 
+function dayKey(value) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return date.toISOString().slice(0, 10)
+}
+
+// Extra prayer on a strong day is recorded but never banked to cover a missed day.
+function creditedMinutes(entries, dailyTarget) {
+  if (!(dailyTarget > 0)) return 0
+  const perDay = new Map()
+  for (const entry of entries) {
+    const key = dayKey(entry.date)
+    if (!key) continue
+    perDay.set(key, (perDay.get(key) || 0) + secondsOf(entry) / 60)
+  }
+  let credited = 0
+  for (const minutes of perDay.values()) credited += Math.min(minutes, dailyTarget)
+  return credited
+}
+
+function parseDateBoundary(value, endOfDay = false) {
+  const text = String(value || '').trim()
+  if (!text) return null
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(text)
+  const iso = dateOnly ? `${text}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z` : text
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function conferenceProgress({ eventTargets, eventKey, prayerRole, sessions }) {
+  const config = eventTargets?.[eventKey] || {}
+  const target = Math.max(0, Number(config[prayerRole]) || 0)
+  if (!target) return null
+
+  const start = parseDateBoundary(config.startDate)
+  const end = parseDateBoundary(config.endDate, true)
+  const now = Date.now()
+  const inWindow = (entry) => {
+    const date = new Date(entry.date)
+    if (Number.isNaN(date.getTime())) return false
+    if (start && date < start) return false
+    if (end && date > end) return false
+    return true
+  }
+
+  // Every prayer session counts toward each conference target inside its window.
+  const minutes = sessions.filter(inWindow).reduce((sum, entry) => sum + secondsOf(entry) / 60, 0)
+  const logged = Math.round(minutes)
+  const remaining = Math.max(0, target - logged)
+  const phase = end && now > end.getTime() ? 'ended' : start && now < start.getTime() ? 'upcoming' : 'active'
+
+  return {
+    key: eventKey,
+    label: LABELS[eventKey],
+    role: prayerRole,
+    target,
+    logged,
+    remaining,
+    percent: pct(logged, target),
+    completed: logged >= target,
+    startDate: config.startDate || '',
+    endDate: config.endDate || '',
+    startsInMs: start ? start.getTime() - now : null,
+    endsInMs: end ? end.getTime() - now : null,
+    phase,
+  }
+}
+
 function countByEvent(entries, key, filterKey, getValue = () => 1) {
   return entries
     .filter((entry) => matchesKey(tagsOf(entry), key, filterKey))
@@ -76,9 +144,10 @@ export async function computeReport(userId, filterKey = null) {
     soulTargets,
     prayerTargets,
     fastingTargets,
+    eventTargets,
     user,
   ] = await Promise.all([
-    BibleBook.find().lean(),
+    BibleBook.find({ custom: true }).lean(),
     Book.find().lean(),
     BibleProgress.findOne({ user: userId }).lean(),
     BookProgress.find({ user: userId }).lean(),
@@ -90,7 +159,8 @@ export async function computeReport(userId, filterKey = null) {
     getConfig('soul-targets'),
     getConfig('prayer-targets'),
     getConfig('fasting-targets'),
-    User.findById(userId).select('role').lean(),
+    getConfig('event-targets'),
+    User.findById(userId).select('role gender event').lean(),
   ])
 
   const bibleMap = {}
@@ -135,9 +205,18 @@ export async function computeReport(userId, filterKey = null) {
   const prayerRole = user?.role === 'leader' || user?.role === 'admin' ? 'leaders' : 'members'
   const dailyPrayTarget = prayerTargets?.[prayerRole] || 0
   const prayTarget = dailyPrayTarget * DAYS
-  const prayLogged = sessions
-    .filter((session) => !filterKey || tagsOf(session).includes(filterKey))
-    .reduce((sum, session) => sum + secondsOf(session) / 60, 0)
+  const filteredSessions = sessions.filter(
+    (session) => !filterKey || tagsOf(session).includes(filterKey),
+  )
+  const prayLogged = filteredSessions.reduce((sum, session) => sum + secondsOf(session) / 60, 0)
+  const prayCredited = creditedMinutes(filteredSessions, dailyPrayTarget)
+  const visibleEvents = user?.gender === 'male' && user?.role !== 'admin'
+    ? EVENT_KEYS.filter((key) => key !== 'women')
+    : EVENT_KEYS
+  const conferences = visibleEvents
+    .map((key) => conferenceProgress({ eventTargets, eventKey: key, prayerRole, sessions }))
+    .filter(Boolean)
+  const conference = conferences.find((entry) => entry.key === user?.event) || conferences[0] || null
 
   const monthStart = new Date()
   monthStart.setUTCDate(1)
@@ -181,8 +260,8 @@ export async function computeReport(userId, filterKey = null) {
     },
     {
       name: 'Prayer',
-      detail: `${Math.round(prayLogged / 60)}h / ${Math.round(prayTarget / 60)}h prayed · ${dailyPrayTarget} min/day ${prayerRole === 'leaders' ? 'leader' : 'member'} target`,
-      pct: pct(prayLogged, prayTarget),
+      detail: `${Math.round(prayLogged / 60)}h prayed · ${Math.round(prayCredited / 60)}h counted / ${Math.round(prayTarget / 60)}h · ${dailyPrayTarget} min/day ${prayerRole === 'leaders' ? 'leader' : 'member'} target`,
+      pct: pct(prayCredited, prayTarget),
     },
     {
       name: 'Fasting',
@@ -196,6 +275,8 @@ export async function computeReport(userId, filterKey = null) {
 
   return {
     categories,
+    conference,
+    conferences,
     overall,
     grade: grade(overall),
     date: new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
