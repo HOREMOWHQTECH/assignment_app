@@ -83,4 +83,31 @@ export async function apiBlob(path, { signal } = {}) {
   return response.blob()
 }
 
+// Protected PDFs are read in memory and validated before they reach the viewer.
+// This keeps them inside the app instead of opening a direct download link.
+export async function apiPdf(path, { signal } = {}) {
+  const token = getToken()
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    signal,
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  })
+
+  if (!response.ok) {
+    const data = await parseResponse(response)
+    throw new ApiError(data?.message || `Could not open PDF (${response.status})`, response.status, data)
+  }
+
+  const buffer = await response.arrayBuffer()
+  if (buffer.byteLength < 5) {
+    throw new ApiError('The uploaded PDF is empty.', response.status)
+  }
+
+  const header = new TextDecoder().decode(new Uint8Array(buffer, 0, 5))
+  if (header !== '%PDF-') {
+    throw new ApiError('The uploaded file is not a valid PDF.', response.status)
+  }
+
+  return buffer
+}
+
 export const errorMessage = (error) => error?.message || 'Something went wrong. Please try again.'

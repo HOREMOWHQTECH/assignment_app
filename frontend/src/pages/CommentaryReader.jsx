@@ -1,7 +1,8 @@
 ﻿import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import AppShell from '../components/AppShell.jsx'
-import { apiBlob, errorMessage } from '../api/client.js'
+import PdfViewer from '../components/PdfViewer.jsx'
+import { apiPdf, errorMessage } from '../api/client.js'
 import { useCommentaries } from '../api/commentaries.js'
 
 export default function CommentaryReader() {
@@ -11,16 +12,13 @@ export default function CommentaryReader() {
   const { data: commentaries = [], isLoading } = useCommentaries()
   const commentary = useMemo(() => commentaries.find((c) => c.id === commentaryId), [commentaries, commentaryId])
 
-  const [pdfUrl, setPdfUrl] = useState(null)
+  const [pdfData, setPdfData] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
     if (!commentary?.pdf) {
-      setPdfUrl((current) => {
-        if (current) URL.revokeObjectURL(current)
-        return null
-      })
+      setPdfData(null)
       return undefined
     }
 
@@ -28,14 +26,11 @@ export default function CommentaryReader() {
     const controller = new AbortController()
     setLoading(true)
     setError('')
-    apiBlob(`/commentaries/${commentary.id}/file`, { signal: controller.signal })
-      .then((blob) => {
-        if (!active) return
-        const url = URL.createObjectURL(blob)
-        setPdfUrl((current) => {
-          if (current) URL.revokeObjectURL(current)
-          return url
-        })
+    setPdfData(null)
+
+    apiPdf(`/commentaries/${commentary.id}/file`, { signal: controller.signal })
+      .then((data) => {
+        if (active) setPdfData(data)
       })
       .catch((err) => {
         if (active && err?.name !== 'AbortError') setError(errorMessage(err))
@@ -49,13 +44,6 @@ export default function CommentaryReader() {
       controller.abort()
     }
   }, [commentary?.id, commentary?.pdf])
-
-  useEffect(() => () => {
-    setPdfUrl((current) => {
-      if (current) URL.revokeObjectURL(current)
-      return null
-    })
-  }, [])
 
   if (isLoading) {
     return <AppShell><main><p className="sub">Loading commentary…</p></main></AppShell>
@@ -73,8 +61,6 @@ export default function CommentaryReader() {
     )
   }
 
-  const viewerUrl = pdfUrl ? `${pdfUrl}#page=${page}` : null
-
   return (
     <AppShell>
       <main>
@@ -89,16 +75,13 @@ export default function CommentaryReader() {
         {error && <p className="form-error">{error}</p>}
 
         {commentary.pdf ? (
-          <section className="admin-section" style={{ padding: 0, overflow: 'hidden' }}>
-            {loading && <p className="sub" style={{ padding: 16 }}>Loading PDF…</p>}
-            {viewerUrl && (
-              <iframe
-                title={commentary.title}
-                src={viewerUrl}
-                style={{ width: '100%', height: '78vh', border: 0, background: '#fff' }}
-              />
-            )}
-          </section>
+          pdfData ? (
+            <PdfViewer data={pdfData} initialPage={page} title={commentary.title} />
+          ) : (
+            <section className="admin-section" style={{ padding: 24 }}>
+              <p className="sub">{error ? 'Could not load the PDF.' : 'Loading PDF…'}</p>
+            </section>
+          )
         ) : (
           <p className="sub">This commentary has no uploaded PDF yet.</p>
         )}

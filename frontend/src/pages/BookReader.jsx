@@ -2,8 +2,9 @@
 import { Link, useParams } from 'react-router-dom'
 import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
+import PdfViewer from '../components/PdfViewer.jsx'
 import { useAllBooks, useBookProgress } from '../api/books.js'
-import { apiBlob, errorMessage } from '../api/client.js'
+import { apiPdf, errorMessage } from '../api/client.js'
 
 export default function BookReader() {
   const { bookId } = useParams()
@@ -11,27 +12,28 @@ export default function BookReader() {
   const book = allBooks.find((b) => b.id === bookId)
   const { progress, update, markCompleted } = useBookProgress()
   const saved = progress[bookId] || {}
-  const [pdfUrl, setPdfUrl] = useState('')
+  const [pdfData, setPdfData] = useState(null)
   const [page, setPage] = useState(Math.max(1, Number(saved.page) || 1))
   const [error, setError] = useState('')
 
   useEffect(() => {
     if (!book?.pdf) return undefined
     let active = true
-    let url = null
+    const controller = new AbortController()
     setError('')
-    apiBlob(`/books/${bookId}/file`)
-      .then((blob) => {
-        if (!active) return
-        url = URL.createObjectURL(blob)
-        setPdfUrl(url)
+    setPdfData(null)
+
+    apiPdf(`/books/${bookId}/file`, { signal: controller.signal })
+      .then((data) => {
+        if (active) setPdfData(data)
       })
       .catch((err) => {
-        if (active) setError(errorMessage(err))
+        if (active && err?.name !== 'AbortError') setError(errorMessage(err))
       })
+
     return () => {
       active = false
-      if (url) URL.revokeObjectURL(url)
+      controller.abort()
     }
   }, [bookId, book?.pdf])
 
@@ -60,8 +62,6 @@ export default function BookReader() {
     )
   }
 
-  const viewerUrl = pdfUrl ? `${pdfUrl}#page=${page}` : null
-
   return (
     <AppShell>
       <main className="reader">
@@ -80,28 +80,21 @@ export default function BookReader() {
           )}
         </div>
 
+        <div className="msg-form" style={{ maxWidth: 420, marginBottom: 10 }}>
+          <input type="number" min="1" value={page} onChange={(e) => setPage(e.target.value)} aria-label="Page" />
+          <button className="btn out" type="button" onClick={savePage}>Save page</button>
+        </div>
+
         {error && <p className="form-error">{error}</p>}
 
         {book.pdf ? (
-          <>
-            <div className="msg-form" style={{ maxWidth: 360, marginBottom: 10 }}>
-              <input type="number" min="1" value={page} onChange={(e) => setPage(e.target.value)} aria-label="Page" />
-              <button className="btn out" type="button" onClick={savePage}>Save page</button>
+          pdfData ? (
+            <PdfViewer data={pdfData} initialPage={Number(saved.page) || 1} onPageChange={setPage} title={book.title} />
+          ) : (
+            <div className="book-page" style={{ textAlign: 'center', padding: 48 }}>
+              <p style={{ color: 'var(--muted)' }}>{error ? 'Could not load the PDF.' : 'Loading PDF…'}</p>
             </div>
-            <div className="book-page" style={{ minHeight: '70vh', padding: 0 }}>
-              {viewerUrl ? (
-                <iframe
-                  src={viewerUrl}
-                  title={book.title}
-                  style={{ width: '100%', height: '70vh', border: 0, borderRadius: 18, background: 'var(--soft)' }}
-                />
-              ) : (
-                <p style={{ padding: 32, color: 'var(--muted)', textAlign: 'center' }}>
-                  {error ? 'Could not load the PDF.' : 'Loading PDF…'}
-                </p>
-              )}
-            </div>
-          </>
+          )
         ) : (
           <div className="book-page" style={{ textAlign: 'center', padding: 48 }}>
             <p style={{ color: 'var(--muted)' }}>This book has no uploaded PDF yet.</p>
