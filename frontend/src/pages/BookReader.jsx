@@ -2,7 +2,6 @@
 import { Link, useParams } from 'react-router-dom'
 import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
-import PdfViewer from '../components/PdfViewer.jsx'
 import { useAllBooks, useBookProgress } from '../api/books.js'
 import { apiPdf, errorMessage } from '../api/client.js'
 
@@ -12,28 +11,37 @@ export default function BookReader() {
   const book = allBooks.find((b) => b.id === bookId)
   const { progress, update, markCompleted } = useBookProgress()
   const saved = progress[bookId] || {}
-  const [pdfData, setPdfData] = useState(null)
+  const [pdfUrl, setPdfUrl] = useState('')
   const [page, setPage] = useState(Math.max(1, Number(saved.page) || 1))
   const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
 
   useEffect(() => {
     if (!book?.pdf) return undefined
     let active = true
     const controller = new AbortController()
+    let objectUrl = ''
     setError('')
-    setPdfData(null)
+    setLoading(true)
 
     apiPdf(`/books/${bookId}/file`, { signal: controller.signal })
       .then((data) => {
-        if (active) setPdfData(data)
+        if (!active) return
+        const blob = new Blob([data], { type: 'application/pdf' })
+        objectUrl = URL.createObjectURL(blob)
+        setPdfUrl(objectUrl)
       })
       .catch((err) => {
         if (active && err?.name !== 'AbortError') setError(errorMessage(err))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
       })
 
     return () => {
       active = false
       controller.abort()
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
   }, [bookId, book?.pdf])
 
@@ -62,6 +70,8 @@ export default function BookReader() {
     )
   }
 
+  const viewerUrl = pdfUrl ? `${pdfUrl}#page=${Math.max(1, Number(page) || 1)}&toolbar=0&navpanes=0` : ''
+
   return (
     <AppShell>
       <main className="reader">
@@ -88,13 +98,26 @@ export default function BookReader() {
         {error && <p className="form-error">{error}</p>}
 
         {book.pdf ? (
-          pdfData ? (
-            <PdfViewer data={pdfData} initialPage={Number(saved.page) || 1} onPageChange={setPage} title={book.title} />
-          ) : (
-            <div className="book-page" style={{ textAlign: 'center', padding: 48 }}>
-              <p style={{ color: 'var(--muted)' }}>{error ? 'Could not load the PDF.' : 'Loading PDF…'}</p>
-            </div>
-          )
+          <div className="book-page" style={{ minHeight: '75vh', padding: 0, overflow: 'hidden' }}>
+            {viewerUrl ? (
+              <object
+                data={viewerUrl}
+                type="application/pdf"
+                aria-label={book.title}
+                style={{ width: '100%', height: '75vh', border: 0, borderRadius: 18, display: 'block', background: '#fff' }}
+              >
+                <iframe
+                  src={viewerUrl}
+                  title={book.title}
+                  style={{ width: '100%', height: '75vh', border: 0, borderRadius: 18, display: 'block', background: '#fff' }}
+                />
+              </object>
+            ) : (
+              <p style={{ padding: 32, color: 'var(--muted)', textAlign: 'center' }}>
+                {loading ? 'Loading PDF…' : error ? 'Could not load the PDF.' : 'Preparing PDF…'}
+              </p>
+            )}
+          </div>
         ) : (
           <div className="book-page" style={{ textAlign: 'center', padding: 48 }}>
             <p style={{ color: 'var(--muted)' }}>This book has no uploaded PDF yet.</p>
