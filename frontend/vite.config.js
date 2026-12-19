@@ -8,7 +8,7 @@ export default defineConfig(({ mode }) => {
     env.API_BASE_URL ||
     env.VITE_API_BASE_URL ||
     env.VITE_API_URL ||
-    'http://localhost:4000/api'
+    'https://assignment-app-c76c.onrender.com/api'
   ).replace(/\/$/, '')
 
   return {
