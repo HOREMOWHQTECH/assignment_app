@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+﻿import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, apiForm } from './client.js'
 
 function useConfig(key) {
@@ -114,5 +114,23 @@ export function usePrayerTargets() {
     targets: value,
     loading,
     setTarget: (key, number) => set({ [key]: Math.max(0, parseInt(number, 10) || 0) }),
+  }
+}
+
+export function useFastingTargets() {
+  const { value, set, loading } = useConfig('fasting-targets')
+  return {
+    targets: value,
+    loading,
+    setTarget: (key, number) => set({ [key]: Math.max(0, parseInt(number, 10) || 0) }),
+  }
+}
+
+export function useEventTargets() {
+  const { value, set, loading } = useConfig('event-targets')
+  return {
+    targets: value,
+    loading,
+    setEventTarget: (eventKey, patch) => set({ [eventKey]: { ...(value?.[eventKey] || {}), ...patch } }),
   }
 }

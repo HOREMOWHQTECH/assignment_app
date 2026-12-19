@@ -75,7 +75,10 @@ export default function Login() {
         </div>
 
         <div className="field">
-          <label htmlFor="login-password">Password</label>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline' }}>
+            <label htmlFor="login-password">Password</label>
+            <Link to="/forgot-password" style={{ fontSize: 13 }}>Forgot password?</Link>
+          </div>
           <input
             id="login-password"
             className="input"

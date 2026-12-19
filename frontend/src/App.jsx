@@ -1,60 +1,78 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+﻿import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext.jsx'
 import Dashboard from './pages/Dashboard.jsx'
-import Register from './pages/Register.jsx'
-import Login from './pages/Login.jsx'
 import BibleStudy from './pages/BibleStudy.jsx'
 import Books from './pages/Books.jsx'
 import BookReader from './pages/BookReader.jsx'
+import Commentaries from './pages/Commentaries.jsx'
+import CommentaryReader from './pages/CommentaryReader.jsx'
 import Messages from './pages/Messages.jsx'
-import Admin from './pages/Admin.jsx'
 import SoulWinning from './pages/SoulWinning.jsx'
 import PrayerFasting from './pages/PrayerFasting.jsx'
 import Reports from './pages/Reports.jsx'
 import Settings from './pages/Settings.jsx'
+import Admin from './pages/Admin.jsx'
+import Login from './pages/Login.jsx'
+import Register from './pages/Register.jsx'
+import ForgotPassword from './pages/ForgotPassword.jsx'
+import ResetPassword from './pages/ResetPassword.jsx'
+import CompleteProfile from './pages/CompleteProfile.jsx'
 
-function Loading() {
-  return (
-    <div className="app" style={{ display: 'grid', placeItems: 'center', minHeight: '100vh' }}>
-      <p className="sub">Loading…</p>
-    </div>
-  )
+function isProfileComplete(user) {
+  if (!user) return false
+  return Boolean(user.hasPassword && user.country && user.state && user.chapter && user.zone && user.gender && user.name)
 }
 
-function RequireAuth({ adminOnly = false, children }) {
-  const { user, loading } = useAuth()
-  if (loading) return <Loading />
-  if (!user) return <Navigate to="/login" replace />
-  if (adminOnly && user.role !== 'admin') return <Navigate to="/" replace />
-  return children
+function Loading() {
+  return <div className="loading-screen"><p>Loading...</p></div>
 }
 
 function GuestOnly({ children }) {
-  const { user, loading } = useAuth()
+  const { isAuthenticated, loading, user } = useAuth()
   if (loading) return <Loading />
-  if (user) return <Navigate to="/" replace />
+  if (isAuthenticated) return <Navigate to={isProfileComplete(user) ? '/' : '/complete-profile'} replace />
   return children
 }
 
-const protectedRoute = (element, adminOnly = false) => (
-  <RequireAuth adminOnly={adminOnly}>{element}</RequireAuth>
-)
+function RequireAuth({ children, adminOnly = false }) {
+  const { isAuthenticated, loading, user } = useAuth()
+  if (loading) return <Loading />
+  if (!isAuthenticated) return <Navigate to="/login" replace />
+  if (!isProfileComplete(user)) return <Navigate to="/complete-profile" replace />
+  if (adminOnly && user?.role !== 'admin') return <Navigate to="/" replace />
+  return children
+}
+
+function RequireIncompleteProfile({ children }) {
+  const { isAuthenticated, loading, user } = useAuth()
+  if (loading) return <Loading />
+  if (!isAuthenticated) return <Navigate to="/login" replace />
+  if (isProfileComplete(user)) return <Navigate to="/" replace />
+  return children
+}
 
 export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
       <Route path="/register" element={<GuestOnly><Register /></GuestOnly>} />
-      <Route path="/" element={protectedRoute(<Dashboard />)} />
-      <Route path="/bible-study" element={protectedRoute(<BibleStudy />)} />
-      <Route path="/books" element={protectedRoute(<Books />)} />
-      <Route path="/books/:bookId" element={protectedRoute(<BookReader />)} />
-      <Route path="/messages" element={protectedRoute(<Messages />)} />
-      <Route path="/soul-winning" element={protectedRoute(<SoulWinning />)} />
-      <Route path="/prayer-fasting" element={protectedRoute(<PrayerFasting />)} />
-      <Route path="/reports" element={protectedRoute(<Reports />)} />
-      <Route path="/settings" element={protectedRoute(<Settings />)} />
-      <Route path="/admin" element={protectedRoute(<Admin />, true)} />
+      <Route path="/forgot-password" element={<GuestOnly><ForgotPassword /></GuestOnly>} />
+      <Route path="/reset-password" element={<GuestOnly><ResetPassword /></GuestOnly>} />
+      <Route path="/complete-profile" element={<RequireIncompleteProfile><CompleteProfile /></RequireIncompleteProfile>} />
+
+      <Route path="/" element={<RequireAuth><Dashboard /></RequireAuth>} />
+      <Route path="/bible-study" element={<RequireAuth><BibleStudy /></RequireAuth>} />
+      <Route path="/books" element={<RequireAuth><Books /></RequireAuth>} />
+      <Route path="/books/:bookId" element={<RequireAuth><BookReader /></RequireAuth>} />
+      <Route path="/commentaries" element={<RequireAuth><Commentaries /></RequireAuth>} />
+      <Route path="/commentaries/:commentaryId" element={<RequireAuth><CommentaryReader /></RequireAuth>} />
+      <Route path="/messages" element={<RequireAuth><Messages /></RequireAuth>} />
+      <Route path="/soul-winning" element={<RequireAuth><SoulWinning /></RequireAuth>} />
+      <Route path="/prayer-fasting" element={<RequireAuth><PrayerFasting /></RequireAuth>} />
+      <Route path="/reports" element={<RequireAuth><Reports /></RequireAuth>} />
+      <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
+      <Route path="/admin" element={<RequireAuth adminOnly><Admin /></RequireAuth>} />
+
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

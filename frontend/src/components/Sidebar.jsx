@@ -7,6 +7,7 @@ const LINKS = [
   { to: '/', icon: 'grid', label: 'Dashboard', end: true },
   { to: '/bible-study', icon: 'book', label: 'Bible Study', module: 'bibleStudy' },
   { to: '/books', icon: 'lib', label: 'HOREMOW Books', module: 'books' },
+  { to: '/commentaries', icon: 'book', label: 'Bible & Commentary', module: 'commentaries' },
   { to: '/messages', icon: 'phones', label: 'Messages', module: 'messages' },
   { to: '/soul-winning', icon: 'users', label: 'Soul Winning', module: 'soulWinning' },
   { to: '/prayer-fasting', icon: 'clock', label: 'Prayer & Fasting', module: 'prayer' },
@@ -15,7 +16,7 @@ const LINKS = [
 
 export default function Sidebar({ collapsed, onToggle }) {
   const { settings } = useAppSettings()
-  const links = LINKS.filter((l) => !l.module || settings.modules?.[l.module])
+  const links = LINKS.filter((l) => !l.module || settings.modules?.[l.module] !== false)
   return (
     <motion.aside
       className="side"

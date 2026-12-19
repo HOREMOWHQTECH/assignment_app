@@ -69,9 +69,10 @@ export async function apiForm(path, formData, { method = 'POST', signal } = {}) 
   return data
 }
 
-export async function apiBlob(path) {
+export async function apiBlob(path, { signal } = {}) {
   const token = getToken()
   const response = await fetch(`${API_BASE_URL}${path}`, {
+    signal,
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   })
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
@@ -12,9 +12,9 @@ export default function BookReader() {
   const { progress, update, markCompleted } = useBookProgress()
   const saved = progress[bookId] || {}
   const [pdfUrl, setPdfUrl] = useState('')
+  const [page, setPage] = useState(Math.max(1, Number(saved.page) || 1))
   const [error, setError] = useState('')
 
-  // PDFs are real files from the API (MongoDB GridFS), never generated text.
   useEffect(() => {
     if (!book?.pdf) return undefined
     let active = true
@@ -35,12 +35,19 @@ export default function BookReader() {
     }
   }, [bookId, book?.pdf])
 
-  // Opening a book is the only progress signal for a PDF until page tracking exists.
   useEffect(() => {
     if (!book) return
     update(bookId, {}).catch(() => {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookId, book])
+
+  const savePage = async () => {
+    try {
+      await update(bookId, { page: Math.max(1, Number(page) || 1) })
+    } catch (err) {
+      setError(errorMessage(err))
+    }
+  }
 
   if (!book) {
     return (
@@ -53,6 +60,8 @@ export default function BookReader() {
     )
   }
 
+  const viewerUrl = pdfUrl ? `${pdfUrl}#page=${page}` : null
+
   return (
     <AppShell>
       <main className="reader">
@@ -62,7 +71,7 @@ export default function BookReader() {
           </Link>
           <div className="reader-title">
             <strong>{book.title}</strong>
-            <span>{book.author} · {book.pdf ? 'PDF document' : 'No PDF uploaded'}</span>
+            <span>{book.author} · {book.pdf ? 'PDF document' : 'No PDF uploaded'}{saved.page ? ` · Resume at page ${saved.page}` : ''}</span>
           </div>
           {!saved.completed && (
             <button className="btn pri" type="button" onClick={() => markCompleted(bookId, true)}>
@@ -74,19 +83,25 @@ export default function BookReader() {
         {error && <p className="form-error">{error}</p>}
 
         {book.pdf ? (
-          <div className="book-page" style={{ minHeight: '70vh', padding: 0 }}>
-            {pdfUrl ? (
-              <iframe
-                src={pdfUrl}
-                title={book.title}
-                style={{ width: '100%', height: '70vh', border: 0, borderRadius: 18, background: 'var(--soft)' }}
-              />
-            ) : (
-              <p style={{ padding: 32, color: 'var(--muted)', textAlign: 'center' }}>
-                {error ? 'Could not load the PDF.' : 'Loading PDF…'}
-              </p>
-            )}
-          </div>
+          <>
+            <div className="msg-form" style={{ maxWidth: 360, marginBottom: 10 }}>
+              <input type="number" min="1" value={page} onChange={(e) => setPage(e.target.value)} aria-label="Page" />
+              <button className="btn out" type="button" onClick={savePage}>Save page</button>
+            </div>
+            <div className="book-page" style={{ minHeight: '70vh', padding: 0 }}>
+              {viewerUrl ? (
+                <iframe
+                  src={viewerUrl}
+                  title={book.title}
+                  style={{ width: '100%', height: '70vh', border: 0, borderRadius: 18, background: 'var(--soft)' }}
+                />
+              ) : (
+                <p style={{ padding: 32, color: 'var(--muted)', textAlign: 'center' }}>
+                  {error ? 'Could not load the PDF.' : 'Loading PDF…'}
+                </p>
+              )}
+            </div>
+          </>
         ) : (
           <div className="book-page" style={{ textAlign: 'center', padding: 48 }}>
             <p style={{ color: 'var(--muted)' }}>This book has no uploaded PDF yet.</p>

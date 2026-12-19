@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react'
+﻿import { useRef, useState } from 'react'
 import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
 import { AUDIENCES } from '../data/messages.js'
-import { useAdminBooks, useAdminBibleBooks, useBenchmarks, useSoulTargets, usePrayerTargets } from '../api/admin.js'
+import { useAdminBooks, useAdminBibleBooks, useBenchmarks, useSoulTargets, usePrayerTargets, useFastingTargets, useEventTargets } from '../api/admin.js'
+import { useAdminCommentaries } from '../api/commentaries.js'
 import { useAppSettings } from '../api/settings.js'
 import { useAllBooks } from '../api/books.js'
 import { useBibleBooks } from '../api/bibleStudy.js'
@@ -10,10 +11,10 @@ import { useMessages } from '../api/messages.js'
 import { errorMessage } from '../api/client.js'
 
 const AUDIENCE_LABEL = Object.fromEntries(AUDIENCES.map((a) => [a.key, a.label]))
-
 const MODULES = [
   { key: 'bibleStudy', label: 'Bible Study' },
   { key: 'books', label: 'HOREMOW Books' },
+  { key: 'commentaries', label: 'Bible & Commentary' },
   { key: 'messages', label: 'Messages' },
   { key: 'soulWinning', label: 'Soul Winning' },
   { key: 'prayer', label: 'Prayer & Fasting' },
@@ -36,16 +37,21 @@ export default function Admin() {
   const { entries } = useMessages()
   const { books: customBooks, addBook, removeBook } = useAdminBooks()
   const { books: customBible, addBook: addBibleBook, removeBook: removeBibleBook } = useAdminBibleBooks()
+  const { commentaries, addCommentary, removeCommentary } = useAdminCommentaries()
   const { benchmarks, setBenchmark } = useBenchmarks()
   const { targets, setTarget } = useSoulTargets()
   const { targets: prayerTargets, setTarget: setPrayerTarget } = usePrayerTargets()
+  const { targets: fastingTargets, setTarget: setFastingTarget } = useFastingTargets()
+  const { targets: eventTargets, setEventTarget } = useEventTargets()
   const { settings, setModule } = useAppSettings()
 
   const [bookForm, setBookForm] = useState({ title: '', author: '', audiences: ['general'], pdf: null, cover: null })
   const [bibleForm, setBibleForm] = useState({ name: '', chapters: 1 })
+  const [commentaryForm, setCommentaryForm] = useState({ title: '', author: 'Finis Jennings Dake', pdf: null })
   const [msg, setMsg] = useState('')
   const pdfInputRef = useRef(null)
   const coverInputRef = useRef(null)
+  const commentaryInputRef = useRef(null)
 
   const toggleAudience = (key) => {
     setBookForm((f) => ({
@@ -86,6 +92,23 @@ export default function Admin() {
     }
   }
 
+  const submitCommentary = async (e) => {
+    e.preventDefault()
+    if (!commentaryForm.title.trim() || !commentaryForm.pdf) return
+    try {
+      await addCommentary({
+        title: commentaryForm.title.trim(),
+        author: commentaryForm.author.trim() || 'Unknown',
+        file: commentaryForm.pdf,
+      })
+      setCommentaryForm({ title: '', author: 'Finis Jennings Dake', pdf: null })
+      if (commentaryInputRef.current) commentaryInputRef.current.value = ''
+      setMsg('Commentary uploaded. Text-based PDFs will be indexed for search.')
+    } catch (err) {
+      setMsg(errorMessage(err))
+    }
+  }
+
   return (
     <AppShell>
       <main>
@@ -105,19 +128,22 @@ export default function Admin() {
 
         <Section title="App modules" sub="Enable or disable entire sections of the app. Disabled modules are hidden from the sidebar.">
           <div className="admin-list">
-            {MODULES.map((m) => (
-              <div key={m.key} className="admin-row">
-                <span>{m.label}</span>
-                <button
-                  type="button"
-                  className={`book-tag pick ${settings.modules?.[m.key] ? 'on' : ''}`}
-                  style={{ cursor: 'pointer', opacity: settings.modules?.[m.key] ? 1 : 0.55 }}
-                  onClick={() => setModule(m.key, !settings.modules?.[m.key])}
-                >
-                  {settings.modules?.[m.key] ? 'Enabled' : 'Disabled'}
-                </button>
-              </div>
-            ))}
+            {MODULES.map((m) => {
+              const enabled = settings.modules?.[m.key] !== false
+              return (
+                <div key={m.key} className="admin-row">
+                  <span>{m.label}</span>
+                  <button
+                    type="button"
+                    className={`book-tag pick ${enabled ? 'on' : ''}`}
+                    style={{ cursor: 'pointer', opacity: enabled ? 1 : 0.55 }}
+                    onClick={() => setModule(m.key, !enabled)}
+                  >
+                    {enabled ? 'Enabled' : 'Disabled'}
+                  </button>
+                </div>
+              )
+            })}
           </div>
         </Section>
 
@@ -125,22 +151,8 @@ export default function Admin() {
           <form className="msg-form" onSubmit={submitBook}>
             <input type="text" placeholder="Book title" value={bookForm.title} onChange={(e) => setBookForm((f) => ({ ...f, title: e.target.value }))} />
             <input type="text" placeholder="Author" value={bookForm.author} onChange={(e) => setBookForm((f) => ({ ...f, author: e.target.value }))} />
-            <input
-              ref={pdfInputRef}
-              type="file"
-              accept="application/pdf,.pdf"
-              required
-              onChange={(e) => setBookForm((f) => ({ ...f, pdf: e.target.files?.[0] || null }))}
-              style={{ fontSize: 13 }}
-            />
-            <input
-              ref={coverInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif"
-              onChange={(e) => setBookForm((f) => ({ ...f, cover: e.target.files?.[0] || null }))}
-              title="Optional cover image"
-              style={{ fontSize: 13 }}
-            />
+            <input ref={pdfInputRef} type="file" accept="application/pdf,.pdf" required onChange={(e) => setBookForm((f) => ({ ...f, pdf: e.target.files?.[0] || null }))} style={{ fontSize: 13 }} />
+            <input ref={coverInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif" onChange={(e) => setBookForm((f) => ({ ...f, cover: e.target.files?.[0] || null }))} title="Optional cover image" style={{ fontSize: 13 }} />
             <button className="btn pri" type="submit" disabled={!bookForm.pdf}><Icon name="plus" /> Add book</button>
           </form>
           <div className="tag-picker">
@@ -155,6 +167,25 @@ export default function Admin() {
                 <div key={b.id} className="admin-row">
                   <span><strong>{b.title}</strong> — {b.author} ({b.audiences.map((a) => AUDIENCE_LABEL[a]).join(', ')})</span>
                   <button className="btn ghost sm" type="button" onClick={() => removeBook(b.id)}><Icon name="trash" /></button>
+                </div>
+              ))}
+            </div>
+          )}
+        </Section>
+
+        <Section title="Bible & Commentary (PDF)" sub="Upload a text-based commentary PDF (like Dake). The app will index its pages so users can search and jump to a page.">
+          <form className="msg-form" onSubmit={submitCommentary}>
+            <input type="text" placeholder="Commentary title (e.g. Dake's Annotated Reference Bible)" value={commentaryForm.title} onChange={(e) => setCommentaryForm((f) => ({ ...f, title: e.target.value }))} />
+            <input type="text" placeholder="Author" value={commentaryForm.author} onChange={(e) => setCommentaryForm((f) => ({ ...f, author: e.target.value }))} />
+            <input ref={commentaryInputRef} type="file" accept="application/pdf,.pdf" required onChange={(e) => setCommentaryForm((f) => ({ ...f, pdf: e.target.files?.[0] || null }))} style={{ fontSize: 13 }} />
+            <button className="btn pri" type="submit" disabled={!commentaryForm.pdf}><Icon name="plus" /> Add commentary</button>
+          </form>
+          {commentaries.length > 0 && (
+            <div className="admin-list">
+              {commentaries.map((c) => (
+                <div key={c.id} className="admin-row">
+                  <span><strong>{c.title}</strong> — {c.author}{c.pages ? ` · ${c.pages} pages` : ''}{c.searchable ? ' · searchable' : ''}</span>
+                  <button className="btn ghost sm" type="button" onClick={() => removeCommentary(c.id)}><Icon name="trash" /></button>
                 </div>
               ))}
             </div>
@@ -185,14 +216,7 @@ export default function Admin() {
               <div key={a.key} className="bench-card">
                 <div className="bench-top">
                   <span className="bench-label">{a.label}</span>
-                  <input
-                    className="bench-input"
-                    type="number"
-                    min="0"
-                    value={targets[a.key] || 0}
-                    onChange={(e) => setTarget(a.key, e.target.value)}
-                    aria-label={`${a.label} soul target`}
-                  />
+                  <input className="bench-input" type="number" min="0" value={targets[a.key] || 0} onChange={(e) => setTarget(a.key, e.target.value)} aria-label={`${a.label} soul target`} />
                 </div>
                 <span className="bench-hint">souls required</span>
               </div>
@@ -200,24 +224,60 @@ export default function Admin() {
           </div>
         </Section>
 
-        <Section title="Daily prayer targets" sub="Minutes of prayer required per day for each event (e.g. 60 = 1hr members, 90 = 1hr 30mins leaders). Yearly benchmark = daily × 365.">
+        <Section title="Daily prayer targets (by role)" sub="Minutes of prayer required per day. Leaders and members can have different targets. Yearly progress = daily × 365.">
+          <div className="bench-grid">
+            {[{ key: 'members', label: 'Members' }, { key: 'leaders', label: 'Leaders' }].map((r) => (
+              <div key={r.key} className="bench-card">
+                <div className="bench-top">
+                  <span className="bench-label">{r.label}</span>
+                  <input className="bench-input" type="number" min="0" value={prayerTargets[r.key] || 0} onChange={(e) => setPrayerTarget(r.key, e.target.value)} aria-label={`${r.label} daily prayer minutes`} />
+                </div>
+                <span className="bench-hint">minutes per day</span>
+              </div>
+            ))}
+          </div>
+        </Section>
+
+        <Section title="Fasting targets (per month)" sub="How many days members should fast each month for each event.">
           <div className="bench-grid">
             {AUDIENCES.map((a) => (
               <div key={a.key} className="bench-card">
                 <div className="bench-top">
                   <span className="bench-label">{a.label}</span>
-                  <input
-                    className="bench-input"
-                    type="number"
-                    min="0"
-                    value={prayerTargets[a.key] || 0}
-                    onChange={(e) => setPrayerTarget(a.key, e.target.value)}
-                    aria-label={`${a.label} daily prayer minutes`}
-                  />
+                  <input className="bench-input" type="number" min="0" value={fastingTargets[a.key] || 0} onChange={(e) => setFastingTarget(a.key, e.target.value)} aria-label={`${a.label} fasting target`} />
                 </div>
-                <span className="bench-hint">minutes per day</span>
+                <span className="bench-hint">days per month</span>
               </div>
             ))}
+          </div>
+        </Section>
+
+        <Section title="Conference prayer goals" sub="Set a prayer-hour goal and date window for each conference. Progress is tracked per user role (leader/member).">
+          <div className="admin-list">
+            {AUDIENCES.map((a) => {
+              const cfg = eventTargets[a.key] || {}
+              return (
+                <div key={a.key} className="admin-row" style={{ alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+                  <div style={{ minWidth: 110 }}><strong>{a.label}</strong></div>
+                  <label style={{ display: 'grid', gap: 4, fontSize: 12, color: 'var(--muted)' }}>
+                    Leaders (hours)
+                    <input className="bench-input" type="number" min="0" value={cfg.leaders || 0} onChange={(e) => setEventTarget(a.key, { leaders: Math.max(0, parseInt(e.target.value, 10) || 0) })} />
+                  </label>
+                  <label style={{ display: 'grid', gap: 4, fontSize: 12, color: 'var(--muted)' }}>
+                    Members (hours)
+                    <input className="bench-input" type="number" min="0" value={cfg.members || 0} onChange={(e) => setEventTarget(a.key, { members: Math.max(0, parseInt(e.target.value, 10) || 0) })} />
+                  </label>
+                  <label style={{ display: 'grid', gap: 4, fontSize: 12, color: 'var(--muted)' }}>
+                    Start date
+                    <input className="input" type="date" value={cfg.startDate || ''} onChange={(e) => setEventTarget(a.key, { startDate: e.target.value })} />
+                  </label>
+                  <label style={{ display: 'grid', gap: 4, fontSize: 12, color: 'var(--muted)' }}>
+                    End date
+                    <input className="input" type="date" value={cfg.endDate || ''} onChange={(e) => setEventTarget(a.key, { endDate: e.target.value })} />
+                  </label>
+                </div>
+              )
+            })}
           </div>
         </Section>
 
@@ -227,14 +287,7 @@ export default function Admin() {
               <div key={a.key} className="bench-card">
                 <div className="bench-top">
                   <span className="bench-label">{a.label}</span>
-                  <input
-                    className="bench-input"
-                    type="number"
-                    min="0"
-                    value={benchmarks[a.key]}
-                    onChange={(e) => setBenchmark(a.key, e.target.value)}
-                    aria-label={`${a.label} benchmark`}
-                  />
+                  <input className="bench-input" type="number" min="0" value={benchmarks[a.key] || 0} onChange={(e) => setBenchmark(a.key, e.target.value)} aria-label={`${a.label} benchmark`} />
                 </div>
                 <span className="bench-hint">messages required</span>
               </div>
