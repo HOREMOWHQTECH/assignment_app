@@ -107,9 +107,10 @@ function conferenceProgress({ eventTargets, eventKey, prayerRole, sessions }) {
   }
 }
 
-function countByEvent(entries, key, filterKey, getValue = () => 1) {
+function countByEvent(entries, _key, filterKey, getValue = () => 1) {
+  // Assignment logs count toward every conference target, regardless of the event tag chosen when logging.
   return entries
-    .filter((entry) => matchesKey(tagsOf(entry), key, filterKey))
+    .filter((entry) => !filterKey || tagsOf(entry).includes(filterKey))
     .reduce((sum, entry) => sum + getValue(entry), 0)
 }
 
