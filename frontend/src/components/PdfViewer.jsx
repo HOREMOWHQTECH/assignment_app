@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as pdfjs from 'pdfjs-dist'
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 
-pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+// Render on the main thread to avoid worker-loading failures in some deployments.
+// The PDFs are admin documents, so this is a safe reliability tradeoff.
+pdfjs.GlobalWorkerOptions.workerSrc = ''
 
 function copyBytes(data) {
   if (data instanceof Uint8Array) return data.slice()
@@ -28,9 +29,13 @@ export default function PdfViewer({ data, initialPage = 1, onPageChange, title =
     setLoading(true)
     setError('')
 
-    pdfjs
-      .getDocument({ data: copyBytes(data) })
-      .promise.then((loaded) => {
+    const task = pdfjs.getDocument({
+      data: copyBytes(data),
+      disableWorker: true,
+      isEvalSupported: false,
+    })
+
+    task.promise.then((loaded) => {
         if (!active) {
           loaded.destroy()
           return
