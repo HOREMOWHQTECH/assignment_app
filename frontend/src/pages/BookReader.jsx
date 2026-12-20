@@ -152,6 +152,12 @@ function PageFace({
     )
   }
 
+  // Front-matter pages (title/copyright) are faded so the book's own title
+  // doesn't read as body content.
+  const isFrontMatter = Boolean(
+    page?.blocks?.some((b) => b.type === 'title-page' || b.type === 'imprint'),
+  )
+
   return (
     <div className="flex h-full w-full justify-center">
       <article
@@ -178,12 +184,14 @@ function PageFace({
             style={{ fontSize: `${fontSize}px` }}
           >
             {page ? (
-              <BookBlocks
-                blocks={page.blocks}
-                quoteBorder={t?.quoteBorder || 'border-ink/30'}
-                quotes={quotes}
-                onRemoveHighlight={onRemoveHighlight}
-              />
+              <div className={isFrontMatter ? 'opacity-60' : undefined}>
+                <BookBlocks
+                  blocks={page.blocks}
+                  quoteBorder={t?.quoteBorder || 'border-ink/30'}
+                  quotes={quotes}
+                  onRemoveHighlight={onRemoveHighlight}
+                />
+              </div>
             ) : (
               <div className="space-y-3 pt-2" aria-busy="true" aria-label="Typesetting page">
                 <div className="h-3.5 w-[92%] animate-pulse rounded bg-ink/10" />
@@ -552,25 +560,28 @@ export function PhysicalBookReader({
         const entry = remoteEntryFor(num)
         // Structure the extracted PDF text into typed blocks so headings,
         // quotes and front matter render bold/organized like the sample book.
-        const remoteBlocks = entry?.text
-          ? normalizeServerPageToChapter(entry, bookTitle)[0]?.blocks.map((b, idx) => {
-              const plain = b.text || (Array.isArray(b.lines) ? b.lines.join(' ') : '')
-              const hasUnbreakable = /(?:https?:\/\/|www\.|\S+@\S+\.\S+)/.test(plain)
-              return {
-                ...b,
-                noIndent: idx === 0 || b.noIndent,
-                justify:
-                  b.type === 'p' &&
-                  plain.length >= 130 &&
-                  !hasUnbreakable &&
-                  !/^[A-Z0-9 ,.'’\-–—:;()]+$/.test(plain.trim()),
-              }
-            })
+        const remoteChapter = entry?.text
+          ? normalizeServerPageToChapter(entry, bookTitle)[0]
           : null
+        const remoteBlocks = remoteChapter?.blocks.map((b, idx) => {
+          const plain = b.text || (Array.isArray(b.lines) ? b.lines.join(' ') : '')
+          const hasUnbreakable = /(?:https?:\/\/|www\.|\S+@\S+\.\S+)/.test(plain)
+          return {
+            ...b,
+            noIndent: idx === 0 || b.noIndent,
+            justify:
+              b.type === 'p' &&
+              plain.length >= 130 &&
+              !hasUnbreakable &&
+              !/^[A-Z0-9 ,.'’\-–—:;()]+$/.test(plain.trim()),
+          }
+        })
         return (
           <PageFace
             isRemote
             remoteBlocks={remoteBlocks}
+            frontMatter={Boolean(remoteChapter && remoteChapter.kind !== 'body')}
+            folio={num}
             fontSize={fontSize}
             measureHeight={area.height}
             themeConfig={t}
