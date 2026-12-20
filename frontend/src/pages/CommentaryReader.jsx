@@ -1,7 +1,7 @@
-﻿import { useEffect, useMemo, useState } from 'react'
+﻿import { useMemo } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import AppShell from '../components/AppShell.jsx'
-import { apiPdf, errorMessage } from '../api/client.js'
+import PdfTextReader from '../components/PdfTextReader.jsx'
 import { useCommentaries } from '../api/commentaries.js'
 
 export default function CommentaryReader() {
@@ -10,49 +10,6 @@ export default function CommentaryReader() {
   const page = Math.max(1, Number(searchParams.get('page')) || 1)
   const { data: commentaries = [], isLoading } = useCommentaries()
   const commentary = useMemo(() => commentaries.find((c) => c.id === commentaryId), [commentaries, commentaryId])
-
-  const [pdfUrl, setPdfUrl] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    if (!commentary?.pdf) {
-      setPdfUrl((current) => {
-        if (current) URL.revokeObjectURL(current)
-        return ''
-      })
-      return undefined
-    }
-
-    let active = true
-    const controller = new AbortController()
-    let objectUrl = ''
-    setLoading(true)
-    setError('')
-
-    apiPdf(`/commentaries/${commentary.id}/file`, { signal: controller.signal })
-      .then((data) => {
-        if (!active) return
-        const blob = new Blob([data], { type: 'application/pdf' })
-        objectUrl = URL.createObjectURL(blob)
-        setPdfUrl((current) => {
-          if (current) URL.revokeObjectURL(current)
-          return objectUrl
-        })
-      })
-      .catch((err) => {
-        if (active && err?.name !== 'AbortError') setError(errorMessage(err))
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-
-    return () => {
-      active = false
-      controller.abort()
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-    }
-  }, [commentary?.id, commentary?.pdf])
 
   if (isLoading) {
     return <AppShell><main><p className="sub">Loading commentary…</p></main></AppShell>
@@ -70,8 +27,6 @@ export default function CommentaryReader() {
     )
   }
 
-  const viewerUrl = pdfUrl ? `${pdfUrl}#page=${page}&toolbar=0&navpanes=0` : ''
-
   return (
     <AppShell>
       <main>
@@ -83,29 +38,12 @@ export default function CommentaryReader() {
           </div>
         </div>
 
-        {error && <p className="form-error">{error}</p>}
-
         {commentary.pdf ? (
-          <section className="admin-section" style={{ padding: 0, overflow: 'hidden', minHeight: '75vh' }}>
-            {viewerUrl ? (
-              <object
-                data={viewerUrl}
-                type="application/pdf"
-                aria-label={commentary.title}
-                style={{ width: '100%', height: '75vh', border: 0, display: 'block', background: '#fff' }}
-              >
-                <iframe
-                  src={viewerUrl}
-                  title={commentary.title}
-                  style={{ width: '100%', height: '75vh', border: 0, display: 'block', background: '#fff' }}
-                />
-              </object>
-            ) : (
-              <p className="sub" style={{ padding: 24 }}>
-                {loading ? 'Loading PDF…' : error ? 'Could not load the PDF.' : 'Preparing PDF…'}
-              </p>
-            )}
-          </section>
+          <PdfTextReader
+            endpoint={`/commentaries/${commentary.id}/pages`}
+            initialPage={page}
+            title={commentary.title}
+          />
         ) : (
           <p className="sub">This commentary has no uploaded PDF yet.</p>
         )}

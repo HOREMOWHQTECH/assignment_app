@@ -3,7 +3,8 @@ import { protect } from '../auth/index.js'
 import { Book } from '../schema/Book.js'
 import { BookProgress } from '../schema/BookProgress.js'
 import { asyncHandler, badRequest, notFound } from '../lib/errors.js'
-import { streamImage, streamPdf } from '../lib/gridfs.js'
+import { downloadPdfBuffer, streamImage, streamPdf } from '../lib/gridfs.js'
+import { extractPdfPage } from '../lib/pdf-text.js'
 import { integer } from '../lib/validation.js'
 import { serializeBook } from '../lib/serialize.js'
 
@@ -63,6 +64,21 @@ booksRouter.get(
     if (!book.pdf || !book.fileId) throw notFound('This book has no uploaded PDF')
     const streamed = await streamPdf(book.fileId.toString(), req, res)
     if (!streamed) throw notFound('PDF file not found')
+  }),
+)
+
+// Web/mobile-safe reading: return one page of extracted text so browsers never
+// need to embed or download the PDF itself.
+booksRouter.get(
+  '/:id/pages',
+  asyncHandler(async (req, res) => {
+    const book = await findBook(req.params.id)
+    if (!book.pdf || !book.fileId) throw notFound('This book has no uploaded PDF')
+    const buffer = await downloadPdfBuffer(book.fileId.toString())
+    if (!buffer?.length) throw notFound('PDF file not found')
+    const requested = Math.max(1, Number(req.query.page) || 1)
+    const page = await extractPdfPage(buffer, requested)
+    res.json({ title: book.title, ...page })
   }),
 )
 

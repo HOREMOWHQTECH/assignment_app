@@ -104,6 +104,22 @@ export async function streamPdf(id, req, res) {
   return streamFile(id, req, res, { contentType: 'application/pdf', filename: 'book.pdf' })
 }
 
+// Load a protected PDF into memory so it can be converted to readable page text server-side.
+export async function downloadPdfBuffer(id) {
+  if (!ObjectId.isValid(id)) throw badRequest('Invalid file id')
+  const objectId = new ObjectId(id)
+  const file = await getBucket().find({ _id: objectId }).toArray()
+  if (!file.length) return null
+  const chunks = []
+  await new Promise((resolve, reject) => {
+    const stream = getBucket().openDownloadStream(objectId)
+    stream.on('error', reject)
+    stream.on('end', resolve)
+    stream.on('data', (chunk) => chunks.push(chunk))
+  })
+  return Buffer.concat(chunks)
+}
+
 export async function streamImage(id, req, res) {
   return streamFile(id, req, res, { contentType: 'image/jpeg', filename: 'cover.jpg' })
 }
