@@ -1,7 +1,7 @@
 ﻿import { useMemo } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import AppShell from '../components/AppShell.jsx'
-import PdfCanvasReader from '../components/PdfCanvasReader.jsx'
+import PdfTextReader from '../components/PdfTextReader.jsx'
 import { useCommentaries } from '../api/commentaries.js'
 
 export default function CommentaryReader() {
@@ -39,8 +39,8 @@ export default function CommentaryReader() {
         </div>
 
         {commentary.pdf ? (
-          <PdfCanvasReader
-            fileEndpoint={`/commentaries/${commentary.id}/file`}
+          <PdfTextReader
+            endpoint={`/commentaries/${commentary.id}/pages`}
             initialPage={page}
             title={commentary.title}
           />

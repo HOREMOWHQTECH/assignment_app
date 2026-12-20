@@ -2,7 +2,7 @@
 import { Link, useParams } from 'react-router-dom'
 import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
-import PdfCanvasReader from '../components/PdfCanvasReader.jsx'
+import PdfTextReader from '../components/PdfTextReader.jsx'
 import { useAllBooks, useBookProgress } from '../api/books.js'
 import { errorMessage } from '../api/client.js'
 
@@ -66,8 +66,8 @@ export default function BookReader() {
         {error && <p className="form-error">{error}</p>}
 
         {book.pdf ? (
-          <PdfCanvasReader
-            fileEndpoint={`/books/${bookId}/file`}
+          <PdfTextReader
+            endpoint={`/books/${bookId}/pages`}
             initialPage={Math.max(1, Number(saved.page) || 1)}
             onPageChange={(p) => { setPage(p); void savePage(p) }}
             title={book.title}
