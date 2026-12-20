@@ -48,24 +48,21 @@ export default function BookReader() {
   return (
     <AppShell>
       <main className="reader">
-        <div className="reader-top">
-          <Link className="btn ghost sm" to="/books">
+        <div className="reader-top" style={{ gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+          <Link className="btn ghost sm" to="/books" style={{ flexShrink: 0 }}>
             <Icon name="arrow" style={{ transform: 'rotate(180deg)' }} /> Library
           </Link>
-          <div className="reader-title">
-            <strong>{book.title}</strong>
-            <span>{book.author} · {book.pdf ? 'Readable online' : 'No PDF uploaded'}{saved.page ? ` · Resume at page ${saved.page}` : ''}</span>
+          <div className="reader-title" style={{ minWidth: 0, flex: '1 1 180px' }}>
+            <strong style={{ display: 'block', lineHeight: 1.25 }}>{book.title}</strong>
+            <span style={{ fontSize: 12 }}>{book.author}{saved.page ? ` · Page ${saved.page}` : ''}</span>
           </div>
-          {!saved.completed && (
-            <button className="btn pri" type="button" onClick={() => markCompleted(bookId, true)}>
-              <Icon name="check" /> Mark completed
-            </button>
-          )}
-        </div>
-
-        <div className="msg-form" style={{ maxWidth: 420, marginBottom: 10 }}>
-          <input type="number" min="1" value={page} onChange={(e) => setPage(e.target.value)} aria-label="Page" />
-          <button className="btn out" type="button" onClick={savePage}>Save page</button>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            {!saved.completed && (
+              <button className="btn pri sm" type="button" onClick={() => markCompleted(bookId, true)}>
+                <Icon name="check" /> Done
+              </button>
+            )}
+          </div>
         </div>
 
         {error && <p className="form-error">{error}</p>}
