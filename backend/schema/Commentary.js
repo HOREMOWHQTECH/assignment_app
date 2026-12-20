@@ -10,6 +10,7 @@ const commentarySchema = new Schema(
     fileId: { type: Schema.Types.ObjectId },
     pages: { type: Number, default: 0 },
     searchable: { type: Boolean, default: false },
+    indexed: { type: Boolean, default: false },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true },

@@ -1,10 +1,7 @@
 import { motion } from 'framer-motion'
 import Icon from './Icon.jsx'
-import UserMenu from './UserMenu.jsx'
-import { useTheme } from '../theme/ThemeContext.jsx'
 
 export default function TopBar({ filters, event, audience, streak, onEvent, onAudience }) {
-  const { toggleTheme } = useTheme()
   const events = filters?.events || []
   const audiences = filters?.audiences || []
 
@@ -35,17 +32,6 @@ export default function TopBar({ filters, event, audience, streak, onEvent, onAu
           <Icon name="flame" />
           {streak}d Streak
         </span>
-        <motion.button
-          className="icon-btn"
-          type="button"
-          aria-label="Switch theme"
-          onClick={toggleTheme}
-          whileTap={{ scale: 0.9 }}
-        >
-          <Icon name="sun" className="i sun" />
-          <Icon name="moon" className="i moon" />
-        </motion.button>
-        <UserMenu />
       </div>
     </motion.div>
   )

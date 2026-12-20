@@ -111,3 +111,9 @@ export async function apiPdf(path, { signal } = {}) {
 }
 
 export const errorMessage = (error) => error?.message || 'Something went wrong. Please try again.'
+
+export function withEntityId(entity) {
+  if (!entity) return entity
+  const id = entity.id ?? entity._id
+  return id == null ? entity : { ...entity, id: String(id) }
+}

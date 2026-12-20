@@ -2,6 +2,7 @@
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { AuthShell } from '../components/AuthShell.jsx'
+import PasswordInput from '../components/PasswordInput.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { errorMessage } from '../api/client.js'
 import { COUNTRIES, STATES } from '../data/locations.js'
@@ -142,11 +143,11 @@ export default function CompleteProfile() {
             <div className="divider">Set a password (for email sign-in)</div>
             <div className="field">
               <label htmlFor="cp-pass">New password</label>
-              <input id="cp-pass" className="input" type="password" value={form.newPassword} onChange={update('newPassword')} placeholder="At least 6 characters" autoComplete="new-password" />
+              <PasswordInput id="cp-pass" className="input" value={form.newPassword} onChange={update('newPassword')} placeholder="At least 6 characters" autoComplete="new-password" />
             </div>
             <div className="field">
               <label htmlFor="cp-pass2">Confirm password</label>
-              <input id="cp-pass2" className="input" type="password" value={form.confirmPassword} onChange={update('confirmPassword')} placeholder="Repeat password" autoComplete="new-password" />
+              <PasswordInput id="cp-pass2" className="input" value={form.confirmPassword} onChange={update('confirmPassword')} placeholder="Repeat password" autoComplete="new-password" />
             </div>
           </>
         )}

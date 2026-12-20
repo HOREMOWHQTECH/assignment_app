@@ -1,0 +1,222 @@
+/* Physical book texture, 3D helpers, spine depth, and theme-aware skeleton shimmer */
+
+.book-paper-grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+}
+
+.book-paper-grain-night {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+}
+
+/* Ensure Safari/WebKit honors hidden backface alongside Tailwind's arbitrary property */
+.book-backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* Subtle center-spine gutter shadow on desktop two-page spread */
+.book-spine-shadow {
+  background: linear-gradient(
+    to right,
+    transparent 0%,
+    rgba(30, 22, 12, 0.03) 26%,
+    rgba(30, 22, 12, 0.09) 46%,
+    rgba(20, 14, 8, 0.2) 50%,
+    rgba(30, 22, 12, 0.08) 54%,
+    rgba(30, 22, 12, 0.025) 74%,
+    transparent 100%
+  );
+}
+
+.book-spine-shadow-night {
+  background: linear-gradient(
+    to right,
+    transparent 0%,
+    rgba(0, 0, 0, 0.12) 26%,
+    rgba(0, 0, 0, 0.28) 46%,
+    rgba(0, 0, 0, 0.48) 50%,
+    rgba(0, 0, 0, 0.26) 54%,
+    rgba(0, 0, 0, 0.1) 74%,
+    transparent 100%
+  );
+}
+
+/* Mirrored spine-gutter shadows: dark at the spine, fading toward the fore-edge.
+   .book-gutter-left sits on the inner (right) edge of the left page;
+   .book-gutter-right sits on the inner (left) edge of the right page. */
+.book-gutter-left {
+  background: linear-gradient(
+    to left,
+    rgba(24, 17, 9, 0.16) 0%,
+    rgba(24, 17, 9, 0.07) 45%,
+    rgba(24, 17, 9, 0.02) 75%,
+    transparent 100%
+  );
+}
+
+.book-gutter-right {
+  background: linear-gradient(
+    to right,
+    rgba(24, 17, 9, 0.16) 0%,
+    rgba(24, 17, 9, 0.07) 45%,
+    rgba(24, 17, 9, 0.02) 75%,
+    transparent 100%
+  );
+}
+
+.book-gutter-left-night {
+  background: linear-gradient(
+    to left,
+    rgba(0, 0, 0, 0.5) 0%,
+    rgba(0, 0, 0, 0.28) 45%,
+    rgba(0, 0, 0, 0.1) 75%,
+    transparent 100%
+  );
+}
+
+.book-gutter-right-night {
+  background: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0.5) 0%,
+    rgba(0, 0, 0, 0.28) 45%,
+    rgba(0, 0, 0, 0.1) 75%,
+    transparent 100%
+  );
+}
+
+/* Subtle page stack depth on outer edges of hardcover spread */
+.book-edge-left {
+  box-shadow:
+    inset 4px 0 8px -6px rgba(43, 43, 43, 0.25),
+    -4px 0 0 -1px rgba(218, 208, 186, 0.7),
+    -8px 0 0 -2px rgba(202, 191, 168, 0.55);
+}
+
+.book-edge-right {
+  box-shadow:
+    inset -4px 0 8px -6px rgba(43, 43, 43, 0.25),
+    4px 0 0 -1px rgba(218, 208, 186, 0.7),
+    8px 0 0 -2px rgba(202, 191, 168, 0.55);
+}
+
+.book-edge-left-night {
+  box-shadow:
+    inset 4px 0 10px -6px rgba(0, 0, 0, 0.65),
+    -4px 0 0 -1px rgba(44, 44, 44, 0.85),
+    -8px 0 0 -2px rgba(34, 34, 34, 0.7);
+}
+
+.book-edge-right-night {
+  box-shadow:
+    inset -4px 0 10px -6px rgba(0, 0, 0, 0.65),
+    4px 0 0 -1px rgba(44, 44, 44, 0.85),
+    8px 0 0 -2px rgba(34, 34, 34, 0.7);
+}
+
+/* Typography refinement not natively expressible in Tailwind v3 */
+.book-prose {
+  text-wrap: pretty;
+  font-kerning: normal;
+  font-variant-numeric: oldstyle-nums proportional-nums;
+  font-variant-ligatures: common-ligatures no-discretionary-ligatures;
+  hyphenate-limit-chars: 6 3 3;
+}
+
+/* Long unbreakable strings (URLs, emails) wrap instead of overflowing the page */
+.book-prose p,
+.book-prose blockquote,
+.book-prose h1,
+.book-prose h2,
+.book-prose h3 {
+  overflow-wrap: anywhere;
+}
+
+.book-prose p {
+  /* Never hyphenate the final word of a paragraph where supported */
+  hyphenate-limit-chars: 6 3 3;
+}
+
+.book-prose h1,
+.book-prose h2,
+.book-prose h3 {
+  max-width: none;
+  letter-spacing: normal;
+  text-wrap: balance;
+}
+
+.book-page-viewport {
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(43, 43, 43, 0.28) transparent;
+}
+
+.book-page-viewport::-webkit-scrollbar {
+  width: 6px;
+}
+
+.book-page-viewport::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(43, 43, 43, 0.28);
+}
+
+.book-page-viewport::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Theme-aware skeleton loader shimmer for background pagination & page pulling */
+.book-sk {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.book-sk::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.48) 50%,
+    transparent 100%
+  );
+  animation: book-sk-shimmer 1.35s ease-in-out infinite;
+}
+
+.book-sk-night::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.09) 50%,
+    transparent 100%
+  );
+}
+
+@keyframes book-sk-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .book-sk::after {
+    animation: none;
+  }
+}
+
+/* Saved-highlight marks inside typeset book pages (remote pages use .page-text mark) */
+.book-prose mark,
+.page-face mark {
+  background: var(--amber-soft, rgba(255, 196, 0, 0.32));
+  color: inherit;
+  border-radius: 4px;
+  padding: 0 2px;
+}
+
+[data-theme='dark'] .book-prose mark,
+[data-theme='dark'] .page-face mark {
+  background: rgba(255, 196, 0, 0.22);
+}

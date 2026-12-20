@@ -49,6 +49,7 @@ export default function Books() {
           <div className="bs-stats">
             <span className="bs-stat"><Icon name="book" />{allBooks.length} books</span>
             <span className="bs-stat"><Icon name="check" />{completed} completed</span>
+            <Link className="btn out sm" to="/reader">Sample Book Reader</Link>
           </div>
         </div>
 

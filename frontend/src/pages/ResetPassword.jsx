@@ -2,6 +2,7 @@
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { AuthShell } from '../components/AuthShell.jsx'
+import PasswordInput from '../components/PasswordInput.jsx'
 import { api, errorMessage } from '../api/client.js'
 
 export default function ResetPassword() {
@@ -47,11 +48,11 @@ export default function ResetPassword() {
           <>
             <div className="field">
               <label htmlFor="reset-password">New password</label>
-              <input id="reset-password" className="input" type="password" placeholder="At least 6 characters" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} autoComplete="new-password" />
+              <PasswordInput id="reset-password" className="input" placeholder="At least 6 characters" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} autoComplete="new-password" />
             </div>
             <div className="field">
               <label htmlFor="reset-confirm">Confirm password</label>
-              <input id="reset-confirm" className="input" type="password" placeholder="Repeat new password" value={form.confirm} onChange={(e) => setForm((f) => ({ ...f, confirm: e.target.value }))} autoComplete="new-password" />
+              <PasswordInput id="reset-confirm" className="input" placeholder="Repeat new password" value={form.confirm} onChange={(e) => setForm((f) => ({ ...f, confirm: e.target.value }))} autoComplete="new-password" />
             </div>
             <motion.button className="btn pri" type="submit" style={{ width: '100%', justifyContent: 'center', height: 46, borderRadius: 12, fontSize: 15 }} disabled={loading || !token} whileTap={{ scale: 0.98 }}>
               {loading ? 'Saving…' : 'Save new password'}

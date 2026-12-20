@@ -3,8 +3,8 @@ import { protect } from '../auth/index.js'
 import { Commentary } from '../schema/Commentary.js'
 import { CommentaryPage } from '../schema/CommentaryPage.js'
 import { asyncHandler, badRequest, notFound } from '../lib/errors.js'
-import { downloadPdfBuffer, streamPdf } from '../lib/gridfs.js'
-import { extractPdfPage } from '../lib/pdf-text.js'
+import { streamPdf } from '../lib/gridfs.js'
+import { getCachedPagesWindow } from '../lib/pdf-cache.js'
 import { serializeCommentary } from '../lib/serialize.js'
 
 export const commentariesRouter = Router()
@@ -87,7 +87,7 @@ commentariesRouter.get(
   }),
 )
 
-// Web-safe reading: prefer text extracted at upload time, fall back to on-the-fly extraction.
+// Web-safe reading: read-through cached page extraction with windowed batching.
 commentariesRouter.get(
   '/:id/pages',
   asyncHandler(async (req, res) => {
@@ -95,15 +95,18 @@ commentariesRouter.get(
     if (!commentary) throw notFound('Commentary not found')
     if (!commentary.pdf || !commentary.fileId) throw notFound('This commentary has no uploaded PDF')
     const requested = Math.max(1, Number(req.query.page) || 1)
-    const stored = await CommentaryPage.findOne({ commentaryId: commentary.id, page: requested }).lean()
-    if (stored) {
-      const totalPages = commentary.pages || (await CommentaryPage.countDocuments({ commentaryId: commentary.id }))
-      return res.json({ title: commentary.title, totalPages, page: stored.page, text: stored.text })
-    }
-    const buffer = await downloadPdfBuffer(commentary.fileId.toString())
-    if (!buffer?.length) throw notFound('PDF file not found')
-    const page = await extractPdfPage(buffer, requested)
-    return res.json({ title: commentary.title, ...page })
+    const count = Math.min(20, Math.max(1, Number(req.query.count) || 1))
+    const payload = await getCachedPagesWindow({
+      kind: 'commentary',
+      doc: commentary,
+      DocModel: Commentary,
+      PageModel: CommentaryPage,
+      fkField: 'commentaryId',
+      requestedPage: requested,
+      count,
+    })
+    res.setHeader('Cache-Control', 'private, max-age=300')
+    res.json(payload)
   }),
 )
 

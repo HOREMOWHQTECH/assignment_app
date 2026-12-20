@@ -2,6 +2,7 @@ import { useState } from 'react'
 import Sidebar from './Sidebar.jsx'
 import VoiceAssistant from './VoiceAssistant.jsx'
 import Icon from './Icon.jsx'
+import PageActions from './PageActions.jsx'
 
 export default function AppShell({ children }) {
   const [collapsed, setCollapsed] = useState(
@@ -20,7 +21,12 @@ export default function AppShell({ children }) {
         <Icon name="menu" />
       </button>
       {!collapsed && <div className="side-backdrop" onClick={() => setCollapsed(true)} />}
-      {children}
+      <div className="app-content">
+        <header className="app-topbar">
+          <PageActions />
+        </header>
+        {children}
+      </div>
       <VoiceAssistant />
     </div>
   )

@@ -6,10 +6,12 @@ import { BIBLE_BOOKS } from '../constants/bible-books.js'
 import { CONFIG_DEFAULTS, EVENT_KEYS } from '../constants/defaults.js'
 import { BibleBook } from '../schema/BibleBook.js'
 import { Book } from '../schema/Book.js'
+import { BookPage } from '../schema/BookPage.js'
 import { BookProgress } from '../schema/BookProgress.js'
 import { Commentary } from '../schema/Commentary.js'
 import { CommentaryPage } from '../schema/CommentaryPage.js'
 import { extractPdfPages } from '../lib/pdf-text.js'
+import { scheduleBackgroundIndex } from '../lib/pdf-cache.js'
 import { asyncHandler, badRequest, forbidden, notFound } from '../lib/errors.js'
 import { getConfig, setConfig } from '../lib/config.js'
 import { deleteFile, uploadImage, uploadPdf } from '../lib/gridfs.js'
@@ -85,7 +87,7 @@ async function createBook({ pdf, cover, title, author, audiences, userId }) {
       : undefined
     if (coverFileId) uploadedIds.push(coverFileId)
 
-    return await Book.create({
+    const book = await Book.create({
       id,
       title,
       author,
@@ -96,6 +98,18 @@ async function createBook({ pdf, cover, title, author, audiences, userId }) {
       coverFileId,
       createdBy: userId,
     })
+
+    // Warm up page cache immediately in background using the uploaded buffer
+    void scheduleBackgroundIndex({
+      kind: 'book',
+      doc: book,
+      DocModel: Book,
+      PageModel: BookPage,
+      fkField: 'bookId',
+      buffer: pdf.buffer,
+    })
+
+    return book
   } catch (error) {
     await Promise.all(uploadedIds.map((fileId) => deleteFile(fileId.toString())))
     throw error
@@ -138,6 +152,7 @@ adminRouter.delete(
     ])
     await Promise.all([
       Book.deleteOne({ _id: book._id }),
+      BookPage.deleteMany({ bookId: book.id }),
       BookProgress.deleteMany({ bookId: book.id }),
     ])
     res.json({ ok: true })
@@ -170,6 +185,7 @@ async function createCommentary({ pdf, title, author, userId }) {
       fileId,
       pages: extracted.totalPages,
       searchable: true,
+      indexed: true,
       createdBy: userId,
     })
 

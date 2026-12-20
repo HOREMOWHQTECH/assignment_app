@@ -1,4 +1,5 @@
 import { motion } from 'framer-motion'
+import PageActions from './PageActions.jsx'
 
 const GoogleIcon = () => (
   <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
@@ -25,9 +26,14 @@ export function GoogleButton({ onClick, label = 'Continue with Google', disabled
   )
 }
 
-export function AuthShell({ title, subtitle, children, footer }) {
+export function AuthShell({ title, subtitle, children, footer, showPageActions = true }) {
   return (
     <div className="auth-wrap">
+      {showPageActions && (
+        <div className="auth-page-actions">
+          <PageActions />
+        </div>
+      )}
       <motion.div
         className="auth-card"
         initial={{ opacity: 0, y: 24 }}

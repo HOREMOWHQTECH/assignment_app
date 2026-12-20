@@ -1,86 +1,1196 @@
-﻿import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { motion, useReducedMotion } from 'framer-motion'
 import AppShell from '../components/AppShell.jsx'
-import Icon from '../components/Icon.jsx'
-import PdfTextReader from '../components/PdfTextReader.jsx'
-import { useAllBooks, useBookProgress } from '../api/books.js'
-import { errorMessage } from '../api/client.js'
+import PageActions from '../components/PageActions.jsx'
+import BookBlocks from '../components/BookBlocks.jsx'
+import { BOOK_THEMES } from '../components/Page.jsx'
+import { usePagination, PAGE_CLASSES, PAGE_PAD } from '../hooks/usePagination.js'
+import { normalizeServerPageToChapter, SAMPLE_BOOK } from '../data/bookData.js'
+import { useBooksQuery, useBookProgress, useHighlights } from '../api/books.js'
+import { api, errorMessage } from '../api/client.js'
+import { useAuth } from '../auth/AuthContext.jsx'
+import '../styles/bookReader.css'
 
-export default function BookReader() {
-  const { bookId } = useParams()
-  const allBooks = useAllBooks()
-  const book = allBooks.find((b) => b.id === bookId)
-  const { progress, update, markCompleted } = useBookProgress()
-  const saved = progress[bookId] || {}
-  const [page, setPage] = useState(Math.max(1, Number(saved.page) || 1))
-  const [error, setError] = useState('')
+const THEME_STORAGE_KEY = 'horemow-reader-theme'
+const FONT_STORAGE_KEY = 'horemow-reader-font-size'
+const DROPCAP_STORAGE_KEY = 'horemow-reader-dropcap'
+const POS_STORAGE_PREFIX = 'horemow-reader-pos:'
+const LOCAL_HIGHLIGHTS_PREFIX = 'horemow-reader-hl:'
 
-  useEffect(() => {
-    if (!book) return
-    update(bookId, {}).catch(() => {})
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bookId, book])
+const MIN_FONT_SIZE = 14
+const MAX_FONT_SIZE = 26
+const FLIP_MS = 640
 
-  useEffect(() => {
-    if (saved.page) setPage(Math.max(1, Number(saved.page) || 1))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bookId])
+const BATCH_WINDOW_SIZE = 6
+const REMOTE_STALE_TIME_MS = 30 * 60_000
+const REMOTE_GC_TIME_MS = 60 * 60_000
 
-  const savePage = async (nextPage) => {
-    try {
-      await update(bookId, { page: Math.max(1, Number(nextPage || page) || 1) })
-    } catch (err) {
-      setError(errorMessage(err))
-    }
+const THEME_OPTIONS = [
+  { id: 'paper', label: 'Paper', swatch: 'bg-paper border-ink/30' },
+  { id: 'sepia', label: 'Sepia', swatch: 'bg-sepia border-ink/30' },
+  { id: 'night', label: 'Night', swatch: 'bg-night border-white/30' },
+]
+
+function clampFontSize(val) {
+  const num = Number(val)
+  if (!Number.isFinite(num)) return 19
+  return Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, Math.round(num)))
+}
+
+function readStoredTheme() {
+  if (typeof window === 'undefined') return 'paper'
+  const val = window.localStorage.getItem(THEME_STORAGE_KEY)
+  return val === 'paper' || val === 'sepia' || val === 'night' ? val : 'paper'
+}
+
+function readStoredFontSize() {
+  if (typeof window === 'undefined') return 19
+  const raw = window.localStorage.getItem(FONT_STORAGE_KEY)
+  if (raw !== null) return clampFontSize(raw)
+  return window.innerWidth >= 768 ? 19 : 17
+}
+
+function readStoredDropCap() {
+  if (typeof window === 'undefined') return true
+  const raw = window.localStorage.getItem(DROPCAP_STORAGE_KEY)
+  return raw === null ? true : raw === 'true'
+}
+
+function readSavedPosition(bookId) {
+  if (typeof window === 'undefined' || !bookId) return null
+  try {
+    const raw = window.localStorage.getItem(`${POS_STORAGE_PREFIX}${bookId}`)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+function writeSavedPosition(bookId, pos) {
+  if (typeof window === 'undefined' || !bookId) return
+  try {
+    window.localStorage.setItem(`${POS_STORAGE_PREFIX}${bookId}`, JSON.stringify(pos))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function readLocalHighlights(bookId) {
+  try {
+    const raw = window.localStorage.getItem(`${LOCAL_HIGHLIGHTS_PREFIX}${bookId}`)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * One side of the flipping leaf. Structured (chapter) books render the
+ * measured pagination blocks inside the same shell geometry the measuring
+ * container uses; remote PDF books render the extracted page text like the
+ * Bible commentary reader does.
+ */
+function PageFace({
+  page = null,
+  remoteBlocks = null,
+  isRemote = false,
+  fontSize = 19,
+  lang = 'en',
+  measureWidth = 0,
+  measureHeight = 0,
+  themeConfig,
+  quotes = [],
+  onRemoveHighlight,
+  dimmed = false,
+}) {
+  const t = themeConfig
+
+  if (isRemote) {
+    return (
+      <div
+        className="h-full overflow-y-auto overscroll-contain"
+        style={{ '--page-h': `${measureHeight || 620}px` }}
+      >
+        <div className="mx-auto w-full max-w-[720px] px-5 pb-14 pt-7">
+          <div className={PAGE_CLASSES.flow} style={{ fontSize: `${fontSize}px` }}>
+            {remoteBlocks ? (
+              <BookBlocks
+                blocks={remoteBlocks}
+                quoteBorder={t?.quoteBorder || 'border-ink/30'}
+                quotes={quotes}
+                onRemoveHighlight={onRemoveHighlight}
+              />
+            ) : (
+              <div className="space-y-3 py-6" aria-busy="true" aria-label="Opening page">
+                <div className="sk sk-title w-1/2" />
+                <div className="sk sk-line w-[96%]" />
+                <div className="sk sk-line w-full" />
+                <div className="sk sk-line w-[92%]" />
+                <div className="sk sk-line w-[70%]" />
+                <p className="sub pt-2">Opening page…</p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    )
   }
 
-  if (!book) {
+  return (
+    <div className="flex h-full w-full justify-center">
+      <article
+        lang={lang}
+        className={`${PAGE_CLASSES.shell} ${PAGE_PAD.measure} h-full`}
+        style={{
+          width: `${measureWidth}px`,
+          height: '100%',
+          fontSize: `${fontSize}px`,
+          '--page-h': `${measureHeight}px`,
+        }}
+      >
+        {/* Invisible running-head spacer: keeps measured geometry identical */}
+        <header className={`${PAGE_CLASSES.header} invisible`} aria-hidden="true">
+          <span />
+          <span />
+        </header>
+
+        <div className={PAGE_CLASSES.viewport}>
+          <div
+            className={`${PAGE_CLASSES.flow} transition-opacity duration-200 motion-reduce:transition-none ${
+              dimmed ? 'opacity-55' : 'opacity-100'
+            }`}
+            style={{ fontSize: `${fontSize}px` }}
+          >
+            {page ? (
+              <BookBlocks
+                blocks={page.blocks}
+                quoteBorder={t?.quoteBorder || 'border-ink/30'}
+                quotes={quotes}
+                onRemoveHighlight={onRemoveHighlight}
+              />
+            ) : (
+              <div className="space-y-3 pt-2" aria-busy="true" aria-label="Typesetting page">
+                <div className="h-3.5 w-[92%] animate-pulse rounded bg-ink/10" />
+                <div className="h-3.5 w-full animate-pulse rounded bg-ink/10" />
+                <div className="h-3.5 w-[95%] animate-pulse rounded bg-ink/10" />
+                <div className="h-3.5 w-[70%] animate-pulse rounded bg-ink/10" />
+              </div>
+            )}
+          </div>
+        </div>
+
+        <footer className={PAGE_CLASSES.footer}>
+          {page && !page.isBlankLeaf && !page.unnumbered ? page.printedLabel || '' : ''}
+        </footer>
+      </article>
+    </div>
+  )
+}
+
+/**
+ * Core book reading surface, styled like the Bible commentary reader
+ * (PdfTextReader): a rounded card with a sticky Prev / Page X of N / Next bar,
+ * a reading column, a controls strip (chapters, font size, theme, drop cap),
+ * and a sticky Previous / Next bar — with a real 3D page-flip on every turn.
+ *
+ * Two content modes:
+ * 1) Structured chapter books (SAMPLE_BOOK) — client-side DOM-measured
+ *    pagination via usePagination sized to the reading column.
+ * 2) Backend PDF books (`/books/:id/pages`) — server-extracted page text,
+ *    same windowed TanStack Query pipeline the commentaries use.
+ */
+export function PhysicalBookReader({
+  book = SAMPLE_BOOK,
+  endpoint = null,
+  initialRemotePage = 1,
+  onRemotePageChange,
+  headerActions = null,
+  backTo = null,
+  backLabel = 'Library',
+  focusMode = false,
+  onToggleFocusMode = null,
+  isLoading = false,
+}) {
+  const queryClient = useQueryClient()
+  const isRemoteMode = Boolean(endpoint)
+  const bookId = book?.id || 'sample'
+  const bookTitle = book?.title || 'Book'
+  const lang = book?.lang || 'en'
+
+  // Reader preferences persisted in localStorage
+  const [theme, setTheme] = useState(readStoredTheme)
+  const [fontSize, setFontSize] = useState(readStoredFontSize)
+  const [dropCap, setDropCap] = useState(readStoredDropCap)
+  const t = BOOK_THEMES[theme] || BOOK_THEMES.paper
+  const prefersReducedMotion = useReducedMotion()
+
+  useEffect(() => {
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme)
+  }, [theme])
+
+  useEffect(() => {
+    window.localStorage.setItem(FONT_STORAGE_KEY, String(fontSize))
+  }, [fontSize])
+
+  useEffect(() => {
+    window.localStorage.setItem(DROPCAP_STORAGE_KEY, String(dropCap))
+  }, [dropCap])
+
+  const savedInitialPos = useMemo(() => readSavedPosition(bookId), [bookId])
+
+  // Reading-area measurement: the flip viewport is the flex-1 region between
+  // the bars; the probe mirrors the reading column's max width.
+  const articleRef = useRef(null)
+  const probeRef = useRef(null)
+  const [area, setArea] = useState({ width: 0, height: 0 })
+
+  useEffect(() => {
+    const art = articleRef.current
+    const probe = probeRef.current
+    if (!art || !probe || typeof ResizeObserver === 'undefined') return undefined
+
+    let timer = null
+    const measure = () => {
+      const w = Math.floor(probe.clientWidth)
+      const h = Math.floor(art.clientHeight)
+      if (!w || !h) return
+      setArea((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }))
+    }
+
+    measure()
+    const observer = new ResizeObserver(() => {
+      clearTimeout(timer)
+      timer = setTimeout(measure, 120)
+    })
+    observer.observe(art)
+    observer.observe(probe)
+    return () => {
+      clearTimeout(timer)
+      observer.disconnect()
+    }
+  }, [])
+
+  // ---------------------------------------------------------------------------
+  // Structured books: measured pagination
+  // ---------------------------------------------------------------------------
+  const structuredContent = useMemo(
+    () => (isRemoteMode ? [] : book?.chapters || []),
+    [book?.chapters, isRemoteMode],
+  )
+
+  const { pages, chaptersMeta, isPaginating, findPageIndexByOffset } = usePagination(
+    structuredContent,
+    isRemoteMode ? 0 : area.width,
+    isRemoteMode ? 0 : area.height,
+    fontSize,
+    { dropCap, lang },
+  )
+
+  const charOffsetRef = useRef(savedInitialPos?.charOffset ?? 0)
+  const [shownIdx, setShownIdx] = useState(() => savedInitialPos?.pageIndex ?? 0)
+  const [flip, setFlip] = useState(null) // { dir, from, to } — keys: page index or PDF page no.
+
+  const commitSamplePage = useCallback(
+    (idx) => {
+      const page = pages[idx]
+      if (!page) return
+      charOffsetRef.current = page.startOffset
+      setShownIdx(idx)
+      writeSavedPosition(bookId, {
+        charOffset: page.startOffset,
+        pageIndex: idx,
+        chapterId: page.chapterId,
+        updatedAt: Date.now(),
+      })
+    },
+    [bookId, pages],
+  )
+
+  // Keep the reading position stable across re-pagination (resize / font size)
+  useEffect(() => {
+    if (isRemoteMode || isPaginating || pages.length === 0) return
+    const idx = findPageIndexByOffset(charOffsetRef.current)
+    setShownIdx((prev) => {
+      if (prev === idx) return prev
+      const page = pages[idx]
+      if (page) charOffsetRef.current = page.startOffset
+      return idx
+    })
+  }, [bookId, findPageIndexByOffset, isPaginating, isRemoteMode, pages])
+
+  // Persist structured reading position
+  useEffect(() => {
+    if (isRemoteMode || isPaginating || pages.length === 0) return
+    const page = pages[shownIdx]
+    if (!page) return
+    charOffsetRef.current = page.startOffset
+    writeSavedPosition(bookId, {
+      charOffset: page.startOffset,
+      pageIndex: shownIdx,
+      chapterId: page.chapterId,
+      updatedAt: Date.now(),
+    })
+  }, [bookId, isPaginating, isRemoteMode, pages, shownIdx])
+
+  // ---------------------------------------------------------------------------
+  // Remote books: server page windows (same pipeline as Bible commentaries)
+  // ---------------------------------------------------------------------------
+  const [remotePage, setRemotePage] = useState(() => {
+    const p = Math.max(1, Number(savedInitialPos?.remotePage || initialRemotePage) || 1)
+    return p
+  })
+  const [shownPage, setShownPage] = useState(null)
+
+  const fetchServerPageWindow = useCallback(
+    async (pageNum, signal) => {
+      const data = await api(`${endpoint}?page=${pageNum}&count=${BATCH_WINDOW_SIZE}`, { signal })
+      const totalPages = Math.max(1, Number(data.totalPages) || 1)
+      const title = data.title || bookTitle
+      const primaryPage = Math.max(1, Number(data.page) || pageNum)
+      const primaryEntry = {
+        page: primaryPage,
+        totalPages,
+        text: data.text || '',
+        title,
+      }
+
+      if (Array.isArray(data.pages) && data.pages.length > 0) {
+        for (const item of data.pages) {
+          const pNum = Math.max(1, Number(item.page) || 1)
+          queryClient.setQueryData(['book-reader-page', endpoint, pNum], {
+            page: pNum,
+            totalPages,
+            text: item.text || '',
+            title,
+          })
+        }
+      } else {
+        queryClient.setQueryData(['book-reader-page', endpoint, primaryPage], primaryEntry)
+      }
+
+      return queryClient.getQueryData(['book-reader-page', endpoint, primaryPage]) || primaryEntry
+    },
+    [bookTitle, endpoint, queryClient],
+  )
+
+  const remoteQuery = useQuery({
+    queryKey: ['book-reader-page', endpoint, remotePage],
+    queryFn: ({ signal }) => fetchServerPageWindow(remotePage, signal),
+    enabled: isRemoteMode,
+    staleTime: REMOTE_STALE_TIME_MS,
+    gcTime: REMOTE_GC_TIME_MS,
+  })
+
+  const remoteData = remoteQuery.data || null
+  const remoteTotalPages = Math.max(0, remoteData?.totalPages || 0)
+  const isPullingRemote = isRemoteMode && remoteQuery.isFetching && !remoteData
+
+  // Chapter headings detected server-side from the extracted PDF pages.
+  const remoteChaptersQuery = useQuery({
+    queryKey: ['book-reader-chapters', bookId],
+    queryFn: () => api(`/books/${bookId}/chapters`),
+    enabled: isRemoteMode && bookId !== 'sample' && Boolean(bookId),
+    staleTime: 60_000,
+  })
+  const remoteChapters = useMemo(() => {
+    const list = remoteChaptersQuery.data?.chapters || []
+    const items = list.map((c) => ({ key: `p${c.page}`, title: c.title, page: c.page }))
+    if (items.length && items[0].page > 1) items.unshift({ key: 'p1', title: 'Start', page: 1 })
+    return items
+  }, [remoteChaptersQuery.data])
+
+  // Warm the next page window so turns stay local
+  useEffect(() => {
+    if (!isRemoteMode || !remotePage) return
+    for (const p of [remotePage + 1, remotePage - 1]) {
+      if (p < 1) continue
+      void queryClient.prefetchQuery({
+        queryKey: ['book-reader-page', endpoint, p],
+        queryFn: ({ signal }) => fetchServerPageWindow(p, signal),
+        staleTime: REMOTE_STALE_TIME_MS,
+        gcTime: REMOTE_GC_TIME_MS,
+      })
+    }
+  }, [endpoint, fetchServerPageWindow, isRemoteMode, queryClient, remotePage])
+
+  // When freshly pulled page data arrives, flip to it (or adopt it silently
+  // for the very first page / reduced-motion users).
+  useEffect(() => {
+    if (!isRemoteMode || !remoteData || flip) return
+    const p = remoteData.page
+    if (shownPage == null) {
+      setShownPage(p)
+      return
+    }
+    if (p !== shownPage) {
+      if (prefersReducedMotion) {
+        setShownPage(p)
+      } else {
+        setFlip({ dir: p > shownPage ? 1 : -1, from: shownPage, to: p })
+      }
+    }
+  }, [flip, isRemoteMode, prefersReducedMotion, remoteData, shownPage])
+
+  // Persist remote position + notify progress once a page is actually shown
+  const onRemotePageChangeRef = useRef(onRemotePageChange)
+  onRemotePageChangeRef.current = onRemotePageChange
+  useEffect(() => {
+    if (!isRemoteMode || shownPage == null) return
+    writeSavedPosition(bookId, { remotePage: shownPage, updatedAt: Date.now() })
+    onRemotePageChangeRef.current?.(shownPage, remoteTotalPages)
+  }, [bookId, isRemoteMode, remoteTotalPages, shownPage])
+
+  // ---------------------------------------------------------------------------
+  // Highlights: API-backed for library books, localStorage for the sample book
+  // ---------------------------------------------------------------------------
+  const highlightsApi = useHighlights(isRemoteMode ? bookId : null)
+  const [localHighlights, setLocalHighlights] = useState(() => readLocalHighlights(bookId))
+  const [hlPop, setHlPop] = useState(null) // { x, y, quote }
+  const touchStartRef = useRef(null)
+
+  const allHighlights = isRemoteMode ? highlightsApi.highlights : localHighlights
+
+  const currentPageNum = isRemoteMode
+    ? shownPage ?? remotePage
+    : pages[Math.min(shownIdx, pages.length - 1)]?.pageNumber || 0
+
+  const persistLocalHighlights = useCallback(
+    (next) => {
+      setLocalHighlights(next)
+      try {
+        window.localStorage.setItem(`${LOCAL_HIGHLIGHTS_PREFIX}${bookId}`, JSON.stringify(next))
+      } catch {
+        // Ignore storage quota errors
+      }
+    },
+    [bookId],
+  )
+
+  const saveHighlight = useCallback(
+    async (quote) => {
+      const q = String(quote || '').trim()
+      if (q.length <= 3 || currentPageNum <= 0) return
+      if (isRemoteMode) {
+        try {
+          await highlightsApi.add({ chapter: 0, page: currentPageNum, quote: q })
+        } catch {
+          // Highlight save is best-effort
+        }
+        return
+      }
+      const page = pages.find((p) => p.pageNumber === currentPageNum)
+      persistLocalHighlights([
+        ...localHighlights,
+        { chapter: page?.chapterNumber || 0, page: currentPageNum, quote: q },
+      ])
+    },
+    [currentPageNum, highlightsApi, isRemoteMode, localHighlights, pages, persistLocalHighlights],
+  )
+
+  const removeHighlight = useCallback(
+    (index) => {
+      if (isRemoteMode) {
+        void highlightsApi.remove(index)
+        return
+      }
+      persistLocalHighlights(localHighlights.filter((_, i) => i !== index))
+    },
+    [highlightsApi, isRemoteMode, localHighlights, persistLocalHighlights],
+  )
+
+  // ---------------------------------------------------------------------------
+  // Unified turn / display state
+  // ---------------------------------------------------------------------------
+  const flipRef = useRef(null)
+  useEffect(() => {
+    flipRef.current = flip
+  }, [flip])
+
+  const currentKey = isRemoteMode ? shownPage : shownIdx
+  const isInitialLoading = isLoading || (isRemoteMode
+    ? remotePage === shownPage && remoteQuery.isLoading && !remoteData
+    : isPaginating && pages.length === 0)
+  const isRecomputing = !isRemoteMode && isPaginating && pages.length > 0
+  const isBusy = Boolean(flip) || isInitialLoading || isPullingRemote || isRecomputing
+
+  const remoteEntryFor = useCallback(
+    (p) => (p >= 1 ? queryClient.getQueryData(['book-reader-page', endpoint, p]) : null),
+    [endpoint, queryClient],
+  )
+
+  const samplePageFor = useCallback((idx) => pages[idx] || null, [pages])
+
+  const faceQuotesFor = useCallback(
+    (pageNum) =>
+      allHighlights
+        .map((h, i) => ({ quote: h.quote, index: i }))
+        .filter((h) => Number(h.page) === Number(pageNum)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allHighlights],
+  )
+
+  const renderFace = useCallback(
+    (key) => {
+      if (isRemoteMode) {
+        const num = Number(key)
+        const entry = remoteEntryFor(num)
+        // Structure the extracted PDF text into typed blocks so headings,
+        // quotes and front matter render bold/organized like the sample book.
+        const remoteBlocks = entry?.text
+          ? normalizeServerPageToChapter(entry, bookTitle)[0]?.blocks.map((b, idx) => {
+              const plain = b.text || (Array.isArray(b.lines) ? b.lines.join(' ') : '')
+              const hasUnbreakable = /(?:https?:\/\/|www\.|\S+@\S+\.\S+)/.test(plain)
+              return {
+                ...b,
+                noIndent: idx === 0 || b.noIndent,
+                justify:
+                  b.type === 'p' &&
+                  plain.length >= 130 &&
+                  !hasUnbreakable &&
+                  !/^[A-Z0-9 ,.'’\-–—:;()]+$/.test(plain.trim()),
+              }
+            })
+          : null
+        return (
+          <PageFace
+            isRemote
+            remoteBlocks={remoteBlocks}
+            fontSize={fontSize}
+            measureHeight={area.height}
+            themeConfig={t}
+            quotes={faceQuotesFor(num)}
+            onRemoveHighlight={removeHighlight}
+          />
+        )
+      }
+      const idx = Number(key)
+      const page = samplePageFor(idx)
+      return (
+        <PageFace
+          page={page}
+          fontSize={fontSize}
+          lang={lang}
+          measureWidth={area.width}
+          measureHeight={area.height}
+          themeConfig={t}
+          quotes={faceQuotesFor(page?.pageNumber || 0)}
+          onRemoveHighlight={removeHighlight}
+          dimmed={isRecomputing}
+        />
+      )
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allHighlights, area, bookTitle, faceQuotesFor, fontSize, isRecomputing, isRemoteMode, lang, remoteEntryFor, removeHighlight, samplePageFor, t],
+  )
+
+  const finishFlip = useCallback(() => {
+    const current = flipRef.current
+    if (!current) return
+    setFlip(null)
+    if (isRemoteMode) {
+      setShownPage(current.to)
+    } else {
+      commitSamplePage(current.to)
+    }
+  }, [commitSamplePage, isRemoteMode])
+
+  const goToSample = useCallback(
+    (idx) => {
+      if (isRemoteMode || flip || pages.length === 0) return
+      const to = Math.max(0, Math.min(pages.length - 1, idx))
+      if (to === shownIdx) return
+      if (prefersReducedMotion) {
+        commitSamplePage(to)
+        return
+      }
+      setFlip({ dir: to > shownIdx ? 1 : -1, from: shownIdx, to })
+    },
+    [commitSamplePage, flip, isRemoteMode, pages.length, prefersReducedMotion, shownIdx],
+  )
+
+  const handlePrev = useCallback(() => {
+    if (flip || isInitialLoading) return
+    if (isRemoteMode) {
+      if (isPullingRemote || !remoteData || shownPage <= 1) return
+      setRemotePage((p) => Math.max(1, p - 1))
+      return
+    }
+    goToSample(shownIdx - 1)
+  }, [flip, goToSample, isInitialLoading, isPullingRemote, isRemoteMode, remoteData, shownIdx, shownPage])
+
+  const handleNext = useCallback(() => {
+    if (flip || isInitialLoading) return
+    if (isRemoteMode) {
+      if (isPullingRemote || !remoteData) return
+      if (remoteTotalPages > 0 && remotePage >= remoteTotalPages) return
+      setRemotePage((p) => p + 1)
+      return
+    }
+    goToSample(shownIdx + 1)
+  }, [flip, goToSample, isInitialLoading, isPullingRemote, isRemoteMode, remoteData, remotePage, remoteTotalPages, shownIdx])
+
+  const handleSelectChapter = useCallback(
+    (ch) => {
+      if (isRemoteMode || !ch || flip) return
+      goToSample(ch.startPageIndex)
+    },
+    [flip, goToSample, isRemoteMode],
+  )
+
+  const handleSelectRemoteChapter = useCallback(
+    (page) => {
+      if (!isRemoteMode || flip || isPullingRemote) return
+      const target = Math.max(1, Math.min(remoteTotalPages || page, page))
+      if (target !== remotePage) setRemotePage(target)
+    },
+    [flip, isPullingRemote, isRemoteMode, remotePage, remoteTotalPages],
+  )
+
+  // Keyboard navigation
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const tag = e.target?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return
+      if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        handleNext()
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        handlePrev()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [handleNext, handlePrev])
+
+  // ---------------------------------------------------------------------------
+  // Text-selection → highlight popover
+  // ---------------------------------------------------------------------------
+  const readSelection = useCallback(() => {
+    const sel = window.getSelection()
+    const text = sel && !sel.isCollapsed ? sel.toString().trim() : ''
+    const art = articleRef.current
+    if (!text || text.length <= 3 || text.length > 600 || !art || !sel.anchorNode || !art.contains(sel.anchorNode)) {
+      setHlPop(null)
+      return false
+    }
+    const rect = sel.getRangeAt(0).getBoundingClientRect()
+    if (!rect.width && !rect.height) {
+      setHlPop(null)
+      return false
+    }
+    setHlPop({ x: rect.left + rect.width / 2, y: Math.max(10, rect.top), quote: text })
+    return true
+  }, [])
+
+  const clearSelectionUi = useCallback(() => {
+    setHlPop(null)
+    window.getSelection()?.removeAllRanges()
+  }, [])
+
+  const onTouchStart = (e) => {
+    const touch = e.changedTouches?.[0]
+    if (touch) touchStartRef.current = { x: touch.clientX, y: touch.clientY }
+  }
+
+  const onTouchEnd = (e) => {
+    const start = touchStartRef.current
+    const touch = e.changedTouches?.[0]
+    touchStartRef.current = null
+    if (!start || !touch) return
+
+    // A text selection (long-press) wins over the swipe-to-turn gesture.
+    if (readSelection()) return
+
+    const dx = touch.clientX - start.x
+    const dy = touch.clientY - start.y
+    if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy)) return
+    if (dx < 0) handleNext()
+    else handlePrev()
+  }
+
+  // ---------------------------------------------------------------------------
+  // Display values for the bars
+  // ---------------------------------------------------------------------------
+  const totalPageCount = isRemoteMode
+    ? Math.max(1, remoteTotalPages || 1)
+    : Math.max(1, pages.length)
+
+  const currentLabel = isRemoteMode
+    ? String(shownPage ?? remotePage)
+    : pages[shownIdx]?.printedLabel || String(pages[shownIdx]?.pageNumber || shownIdx + 1)
+  const totalLabel = isRemoteMode
+    ? String(remoteTotalPages || 1)
+    : (() => {
+        const last = pages[pages.length - 1]
+        return last?.printedLabel || String(pages.length)
+      })()
+
+  const statusLine = isInitialLoading
+    ? 'Opening book…'
+    : isPullingRemote
+      ? `Pulling page ${remotePage}…`
+      : isRecomputing
+        ? 'Re-paginating layout…'
+        : 'Swipe or use arrow keys to turn pages'
+
+  const canGoPrev = isRemoteMode
+    ? shownPage != null && shownPage > 1 && !flip && !isPullingRemote
+    : shownIdx > 0 && !flip && pages.length > 0
+  const canGoNext = isRemoteMode
+    ? Boolean(remoteData) &&
+      (remoteTotalPages > 0 ? remotePage < remoteTotalPages : true) &&
+      !flip &&
+      !isPullingRemote
+    : pages.length > 0 && shownIdx < pages.length - 1 && !flip
+
+  const activeChapterId = isRemoteMode
+    ? ''
+    : pages[shownIdx]?.chapterId || chaptersMeta[0]?.id || ''
+
+  // Unified chapter picker items for both content modes.
+  const chapterItems = isRemoteMode
+    ? remoteChapters
+    : chaptersMeta.map((ch) => ({
+        key: ch.id,
+        title: ch.title,
+        page: (ch.startPageIndex ?? 0) + 1,
+      }))
+  const showChapterPicker = chapterItems.length > (isRemoteMode ? 0 : 1)
+
+  const activeRemoteChapterPage = isRemoteMode
+    ? [...remoteChapters].reverse().find((c) => c.page <= (shownPage ?? remotePage))?.page ?? 1
+    : 0
+
+  // Exact available-height measurement for the embedded (non-focus) reader:
+  // the shell fills everything between its top edge and the bottom of the
+  // viewport so the book uses the full screen on desktop and mobile.
+  const shellRef = useRef(null)
+  const [shellHeight, setShellHeight] = useState(0)
+
+  useEffect(() => {
+    if (focusMode) {
+      setShellHeight(0)
+      return undefined
+    }
+    const el = shellRef.current
+    if (!el || typeof window === 'undefined') return undefined
+
+    const apply = () => {
+      const docTop = el.getBoundingClientRect().top + window.scrollY
+      const main = el.closest('main')
+      const mainPadBottom = main ? parseFloat(window.getComputedStyle(main).paddingBottom) || 0 : 0
+      const h = Math.floor(window.innerHeight - docTop - mainPadBottom - 8)
+      setShellHeight(h >= 380 ? h : 0)
+    }
+
+    apply()
+    const raf = requestAnimationFrame(apply)
+    window.addEventListener('resize', apply)
+    window.addEventListener('orientationchange', apply)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('resize', apply)
+      window.removeEventListener('orientationchange', apply)
+    }
+  }, [focusMode])
+
+  const [tocOpen, setTocOpen] = useState(false)
+
+  const btnCls = `inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-40 ${t.border} ${t.buttonHover} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current`
+
+  return (
+    <div
+      ref={shellRef}
+      style={shellHeight ? { height: `${shellHeight}px` } : undefined}
+      className={[
+        'flex w-full flex-col gap-2',
+        focusMode
+          ? 'h-[100dvh] p-2 sm:p-3 bg-[#E9E6DD]'
+          : shellHeight
+            ? 'min-h-0'
+            : 'min-h-[calc(100dvh-10rem)]',
+      ].join(' ')}
+    >
+      {/* Header: back link + focus/actions */}
+      <div className="mx-auto flex w-full max-w-5xl shrink-0 flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          {backTo && (
+            <Link className="btn ghost sm shrink-0" to={backTo}>
+              &larr; {backLabel}
+            </Link>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {onToggleFocusMode && (
+            <button type="button" onClick={onToggleFocusMode} className="btn ghost sm">
+              {focusMode ? 'Exit Focus' : 'Focus Mode'}
+            </button>
+          )}
+          {headerActions}
+        </div>
+      </div>
+
+      {/* Reader card — same chrome as the Bible commentary reader */}
+      <section
+        className={[
+          'mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col overflow-hidden rounded-[18px] border shadow-sm',
+          t.border,
+          t.surface,
+        ].join(' ')}
+      >
+        {/* Top bar: Prev / Page X of N / Next */}
+        <div
+          className={[
+            'sticky top-0 z-10 flex items-center justify-between gap-2 border-b px-3 py-2 backdrop-blur sm:px-4',
+            t.border,
+            'bg-inherit',
+          ].join(' ')}
+        >
+          <button type="button" className={btnCls} onClick={handlePrev} disabled={!canGoPrev || isBusy} aria-label="Previous page">
+            <span aria-hidden="true">&larr;</span>
+            <span className="hidden sm:inline">Prev</span>
+          </button>
+          <div className="min-w-0 flex-1 text-center leading-tight" aria-live="polite">
+            <div className="m-0 text-[13px] font-semibold tabular-nums">
+              Page {currentLabel} / {totalLabel}
+            </div>
+            <div className="text-[11px] opacity-60">{statusLine}</div>
+          </div>
+          <button type="button" className={btnCls} onClick={handleNext} disabled={!canGoNext || isBusy} aria-label="Next page">
+            <span className="hidden sm:inline">Next</span>
+            <span aria-hidden="true">&rarr;</span>
+          </button>
+        </div>
+
+        {/* Controls strip: chapters, font size, drop cap, theme */}
+        <div
+          className={[
+            'flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5 sm:px-4',
+            t.border,
+            'bg-inherit',
+          ].join(' ')}
+        >
+          {showChapterPicker && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setTocOpen((o) => !o)}
+                aria-expanded={tocOpen}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium ${t.border} ${t.buttonHover} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current`}
+              >
+                {remoteChaptersQuery.isLoading && isRemoteMode ? 'Chapters…' : 'Chapters'}
+                <span aria-hidden="true" className="text-[10px] opacity-70">{tocOpen ? '▲' : '▼'}</span>
+              </button>
+              {tocOpen && (
+                <div
+                  role="menu"
+                  aria-label="Chapters"
+                  className={`absolute left-0 top-full z-30 mt-1.5 max-h-72 w-64 overflow-y-auto rounded-xl border p-1.5 shadow-xl ${t.controlSurface}`}
+                >
+                  {chapterItems.map((item) => {
+                    const active = isRemoteMode
+                      ? item.page === activeRemoteChapterPage
+                      : item.key === activeChapterId
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setTocOpen(false)
+                          if (isRemoteMode) {
+                            handleSelectRemoteChapter(item.page)
+                          } else {
+                            const ch = chaptersMeta.find((c) => c.id === item.key)
+                            if (ch) handleSelectChapter(ch)
+                          }
+                        }}
+                        className={`flex w-full items-baseline justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-book ${active ? t.activePill : t.buttonHover} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current`}
+                      >
+                        <span className="truncate">{item.title}</span>
+                        <span className="shrink-0 text-[11px] tabular-nums opacity-65">
+                          p.{item.page}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Font size */}
+          <div className={`inline-flex items-center overflow-hidden rounded-xl border ${t.border}`} role="group" aria-label="Font size">
+            <button
+              type="button"
+              onClick={() => setFontSize((f) => clampFontSize(f - 1))}
+              disabled={fontSize <= MIN_FONT_SIZE}
+              aria-label="Decrease font size"
+              className={`px-2.5 py-1.5 text-xs font-semibold disabled:opacity-40 ${t.buttonHover} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current`}
+            >
+              A-
+            </button>
+            <span className={`border-x px-2 py-1.5 text-[11px] tabular-nums opacity-75 ${t.border}`}>
+              {fontSize}px
+            </span>
+            <button
+              type="button"
+              onClick={() => setFontSize((f) => clampFontSize(f + 1))}
+              disabled={fontSize >= MAX_FONT_SIZE}
+              aria-label="Increase font size"
+              className={`px-2.5 py-1.5 text-xs font-semibold disabled:opacity-40 ${t.buttonHover} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current`}
+            >
+              A+
+            </button>
+          </div>
+
+          {!isRemoteMode && (
+            <button
+              type="button"
+              onClick={() => setDropCap((d) => !d)}
+              aria-pressed={dropCap}
+              title="Toggle drop caps"
+              className={`rounded-xl border px-2.5 py-1.5 text-xs font-book font-bold ${dropCap ? t.activePill : `${t.border} ${t.buttonHover}`} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current`}
+            >
+              Drop Cap
+            </button>
+          )}
+
+          {/* Theme switcher */}
+          <div className={`ml-auto inline-flex items-center gap-1 rounded-xl border p-1 ${t.border}`} role="group" aria-label="Reading theme">
+            {THEME_OPTIONS.map((opt) => {
+              const active = theme === opt.id
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setTheme(opt.id)}
+                  aria-pressed={active}
+                  aria-label={`${opt.label} theme`}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors motion-reduce:transition-none ${active ? t.activePill : t.buttonHover} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current`}
+                >
+                  <span className={`h-2.5 w-2.5 rounded-full border ${opt.swatch}`} aria-hidden="true" />
+                  <span className="hidden sm:inline">{opt.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Reading surface with 3D page-flip */}
+        <div
+          ref={articleRef}
+          className="relative min-h-0 flex-1 overflow-hidden"
+          style={{ perspective: '1600px' }}
+          onMouseUp={readSelection}
+          onMouseDown={() => setHlPop(null)}
+          onTouchStart={onTouchStart}
+          onTouchEnd={onTouchEnd}
+        >
+          {/* Column-width probe (mirrors the reading column for pagination) */}
+          <div
+            ref={probeRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 mx-auto h-0 w-full max-w-[720px]"
+          />
+
+          {/* Under-layer: the page revealed once the leaf lands */}
+          <div className={`absolute inset-0 ${t.surface}`}>
+            {flip ? renderFace(flip.to) : currentKey != null ? renderFace(currentKey) : renderFace(isRemoteMode ? remotePage : 0)}
+          </div>
+
+          {/* Flipping leaf: front = departing page, back = arriving page */}
+          {flip && (
+            <motion.div
+              aria-hidden="true"
+              className={`absolute inset-0 z-20 [transform-style:preserve-3d] ${t.surface}`}
+              style={{ transformOrigin: flip.dir === 1 ? 'left center' : 'right center' }}
+              initial={{ rotateY: 0 }}
+              animate={{ rotateY: flip.dir === 1 ? -180 : 180 }}
+              transition={{ duration: FLIP_MS / 1000, ease: [0.45, 0, 0.25, 1] }}
+              onAnimationComplete={finishFlip}
+            >
+              <div className="absolute inset-0 [backface-visibility:hidden]">
+                {renderFace(flip.from)}
+              </div>
+              <div
+                className="absolute inset-0 [backface-visibility:hidden]"
+                style={{ transform: 'rotateY(180deg)' }}
+              >
+                {renderFace(flip.to)}
+              </div>
+            </motion.div>
+          )}
+        </div>
+
+        {/* Bottom bar: Previous / X of N / Next */}
+        <div
+          className={[
+            'sticky bottom-0 z-10 flex items-center justify-between gap-2 border-t px-3 py-2.5 backdrop-blur sm:px-4 pb-[calc(10px+env(safe-area-inset-bottom))]',
+            t.border,
+            'bg-inherit',
+          ].join(' ')}
+        >
+          <button type="button" className={btnCls} onClick={handlePrev} disabled={!canGoPrev || isBusy}>
+            &larr; Previous
+          </button>
+          <span className="m-0 text-[11px] tabular-nums opacity-50">
+            {currentLabel} / {totalLabel}
+          </span>
+          <button type="button" className={btnCls} onClick={handleNext} disabled={!canGoNext || isBusy}>
+            Next &rarr;
+          </button>
+        </div>
+      </section>
+
+      {/* Floating highlight button (appears over a text selection) */}
+      {hlPop && (
+        <button
+          type="button"
+          className="highlight-btn"
+          style={{ left: hlPop.x, top: hlPop.y - 46 }}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            void saveHighlight(hlPop.quote)
+            clearSelectionUi()
+          }}
+        >
+          Highlight
+        </button>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Route-aware BookReader page.
+ * - `/reader` or `/books/sample`: opens the standalone physical reader with SAMPLE_BOOK.
+ * - `/books/:bookId`: opens the selected HOREMOW library book inside AppShell (with Focus Mode).
+ */
+export default function BookReader() {
+  const { bookId } = useParams()
+  const { isAuthenticated } = useAuth()
+  const isStandaloneSample = !bookId || bookId === 'sample'
+  const [focusMode, setFocusMode] = useState(false)
+
+  const booksQuery = useBooksQuery()
+  const allBooks = booksQuery.data || []
+  const book = isStandaloneSample ? SAMPLE_BOOK : allBooks.find((b) => b.id === bookId)
+  const { progress, update, markCompleted } = useBookProgress()
+  const saved = (!isStandaloneSample && progress[bookId]) || {}
+  const [syncError, setSyncError] = useState('')
+
+  // Keep every hook above the route branches below.
+  const fallbackSampleBook = useMemo(
+    () => (book && !book.pdf ? { ...SAMPLE_BOOK, title: book.title, author: book.author, id: book.id } : null),
+    [book],
+  )
+
+  const handleRemotePageChange = useCallback(
+    (page, total) => {
+      if (isStandaloneSample || !bookId) return
+      const percent = total ? Math.min(100, Math.round((page / total) * 100)) : undefined
+      update(bookId, { page, ...(percent !== undefined ? { percent } : {}) }).catch((err) => {
+        setSyncError(errorMessage(err))
+      })
+    },
+    [bookId, isStandaloneSample, update],
+  )
+
+  // Standalone sample book preview (/reader or /books/sample)
+  if (isStandaloneSample) {
+    return (
+      <PhysicalBookReader
+        book={SAMPLE_BOOK}
+        focusMode
+        backTo={isAuthenticated ? '/books' : null}
+        backLabel="Back to Library"
+        headerActions={<PageActions />}
+      />
+    )
+  }
+
+  if (booksQuery.isLoading && !book) {
     return (
       <AppShell>
-        <main style={{ padding: 40 }}>
-          <h1>Book not found</h1>
-          <Link className="btn pri" to="/books">Back to books</Link>
+        <main className="max-w-7xl mx-auto pb-4">
+          <PhysicalBookReader
+            key={`loading-${bookId}`}
+            book={{ id: bookId, title: 'Opening book…', author: '', chapters: [] }}
+            isLoading
+            backTo="/books"
+            backLabel="Library"
+          />
         </main>
       </AppShell>
     )
   }
 
+  if (!book) {
+    return (
+      <AppShell>
+        <main className="p-10 max-w-2xl mx-auto">
+          <h1 className="font-book text-2xl font-bold mb-3">
+            {booksQuery.isError ? 'Could not open the library' : 'Book not found'}
+          </h1>
+          {booksQuery.isError && <p className="sub mb-4">{errorMessage(booksQuery.error)}</p>}
+          <div className="flex flex-wrap gap-3">
+            <Link className="btn pri" to="/books">Back to books</Link>
+            <Link className="btn out" to="/reader">Open Sample Physical Reader</Link>
+          </div>
+        </main>
+      </AppShell>
+    )
+  }
+
+  const readerNode = (
+    <>
+      {syncError && <p className="form-error mb-2">{syncError}</p>}
+      <PhysicalBookReader
+        key={bookId}
+        book={book.pdf ? book : fallbackSampleBook}
+        endpoint={book.pdf ? `/books/${bookId}/pages` : null}
+        initialRemotePage={Math.max(1, Number(saved.page) || 1)}
+        onRemotePageChange={handleRemotePageChange}
+        backTo="/books"
+        backLabel="Library"
+        focusMode={focusMode}
+        onToggleFocusMode={() => setFocusMode((f) => !f)}
+        headerActions={
+          <>
+            {focusMode && <PageActions />}
+            {!saved.completed ? (
+              <button
+                className="btn pri sm"
+                type="button"
+                onClick={() => markCompleted(bookId, true)}
+              >
+                Done
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-accent-soft text-accent text-xs font-bold">
+                Completed
+              </span>
+            )}
+          </>
+        }
+      />
+    </>
+  )
+
+  if (focusMode) {
+    return readerNode
+  }
+
   return (
     <AppShell>
-      <main className="reader" style={{ paddingBottom: 12 }}>
-        <div className="reader-top" style={{ gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-          <Link className="btn ghost sm" to="/books" style={{ flexShrink: 0 }}>
-            <Icon name="arrow" style={{ transform: 'rotate(180deg)' }} /> Library
-          </Link>
-          <div className="reader-title" style={{ minWidth: 0, flex: '1 1 180px' }}>
-            <strong style={{ display: 'block', lineHeight: 1.25 }}>{book.title}</strong>
-            <span style={{ fontSize: 12 }}>{book.author}{saved.page ? ` · Resume at page ${saved.page}` : ''}</span>
-          </div>
-          {!saved.completed && (
-            <button className="btn pri sm" type="button" onClick={() => markCompleted(bookId, true)}>
-              <Icon name="check" /> Done
-            </button>
-          )}
-        </div>
-
-        {error && <p className="form-error">{error}</p>}
-
-        {book.pdf ? (
-          <PdfTextReader
-            endpoint={`/books/${bookId}/pages`}
-            initialPage={Math.max(1, Number(saved.page) || 1)}
-            onPageChange={(p) => { setPage(p); void savePage(p) }}
-            title={book.title}
-          />
-        ) : (
-          <div className="book-page" style={{ textAlign: 'center', padding: 48 }}>
-            <p style={{ color: 'var(--muted)' }}>This book has no uploaded PDF yet.</p>
-          </div>
-        )}
-
-        {saved.completed && (
-          <p className="reader-done"><Icon name="star" /> You finished “{book.title}” — well done!</p>
-        )}
+      <main className="max-w-7xl mx-auto pb-4">
+        {readerNode}
       </main>
     </AppShell>
   )

@@ -3,6 +3,7 @@ import { protect } from '../auth/index.js'
 import { PrayerSession } from '../schema/PrayerSession.js'
 import { asyncHandler, badRequest, notFound } from '../lib/errors.js'
 import { events } from '../lib/validation.js'
+import { serializeUserEntry } from '../lib/serialize.js'
 
 export const prayerRouter = Router()
 prayerRouter.use(protect)
@@ -22,7 +23,7 @@ function durationSeconds(body) {
 prayerRouter.get(
   '/sessions',
   asyncHandler(async (req, res) => {
-    const sessions = await PrayerSession.find({ user: req.user.id }).sort({ date: -1 }).lean()
+    const sessions = (await PrayerSession.find({ user: req.user.id }).sort({ date: -1 }).lean()).map(serializeUserEntry)
     res.json({ sessions })
   }),
 )

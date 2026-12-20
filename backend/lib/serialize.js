@@ -1,3 +1,9 @@
+export function serializeUserEntry(entry) {
+  if (!entry) return null
+  const data = typeof entry.toObject === 'function' ? entry.toObject() : entry
+  return { ...data, id: String(data._id ?? data.id) }
+}
+
 export function serializeBook(book) {
   if (!book) return null
   const data = typeof book.toObject === 'function' ? book.toObject() : book
@@ -8,6 +14,7 @@ export function serializeBook(book) {
     audiences: data.audiences || [],
     custom: Boolean(data.custom),
     pdf: Boolean(data.pdf),
+    pages: data.pages || 0,
     fileUrl: data.pdf ? `/books/${data.id}/file` : undefined,
     coverUrl: data.coverFileId ? `/books/${data.id}/cover` : undefined,
     createdAt: data.createdAt,

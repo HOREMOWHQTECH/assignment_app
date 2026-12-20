@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
+import DeleteButton from '../components/DeleteButton.jsx'
 import { AUDIENCES } from '../data/messages.js'
 import { useMessages } from '../api/messages.js'
 import { useBenchmarks } from '../api/admin.js'
+import { errorMessage } from '../api/client.js'
 
 const LABEL = Object.fromEntries(AUDIENCES.map((a) => [a.key, a.label]))
 
@@ -157,9 +159,11 @@ export default function Messages() {
                   ))}
                 </span>
               </div>
-              <button className="btn ghost sm" type="button" onClick={() => remove(m.id)} aria-label={`Delete ${m.title}`}>
-                <Icon name="trash" />
-              </button>
+              <DeleteButton
+                itemName={`the message “${m.title}”`}
+                onDelete={() => remove(m.id)}
+                onError={(err) => setError(errorMessage(err))}
+              />
             </motion.div>
           ))}
           {messages.length === 0 && (

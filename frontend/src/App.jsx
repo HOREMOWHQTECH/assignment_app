@@ -1,4 +1,4 @@
-﻿import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import BibleStudy from './pages/BibleStudy.jsx'
@@ -9,6 +9,7 @@ import CommentaryReader from './pages/CommentaryReader.jsx'
 import Messages from './pages/Messages.jsx'
 import SoulWinning from './pages/SoulWinning.jsx'
 import PrayerFasting from './pages/PrayerFasting.jsx'
+import Challenges from './pages/Challenges.jsx'
 import Reports from './pages/Reports.jsx'
 import Settings from './pages/Settings.jsx'
 import Admin from './pages/Admin.jsx'
@@ -24,7 +25,35 @@ function isProfileComplete(user) {
 }
 
 function Loading() {
-  return <div className="loading-screen"><p>Loading...</p></div>
+  return (
+    <main className="session-loading" role="status" aria-live="polite" aria-busy="true">
+      <section className="session-loading-card" aria-label="Restoring your session">
+        <div className="session-loading-brand">
+          <div className="logo" role="img" aria-label="HOREMOW logo" />
+          <div>
+            <strong>HOREMOW</strong>
+            <span>Preparing your workspace</span>
+          </div>
+        </div>
+
+        <div className="session-loading-status">
+          <span className="session-spinner" aria-hidden="true" />
+          <p>Restoring your session…</p>
+        </div>
+
+        <div className="session-loading-skeleton" aria-hidden="true">
+          <div className="session-skeleton-heading" />
+          <div className="session-skeleton-line wide" />
+          <div className="session-skeleton-line" />
+          <div className="session-skeleton-cards">
+            <div />
+            <div />
+            <div />
+          </div>
+        </div>
+      </section>
+    </main>
+  )
 }
 
 function GuestOnly({ children }) {
@@ -64,11 +93,13 @@ export default function App() {
       <Route path="/bible-study" element={<RequireAuth><BibleStudy /></RequireAuth>} />
       <Route path="/books" element={<RequireAuth><Books /></RequireAuth>} />
       <Route path="/books/:bookId" element={<RequireAuth><BookReader /></RequireAuth>} />
+      <Route path="/reader" element={<BookReader />} />
       <Route path="/commentaries" element={<RequireAuth><Commentaries /></RequireAuth>} />
       <Route path="/commentaries/:commentaryId" element={<RequireAuth><CommentaryReader /></RequireAuth>} />
       <Route path="/messages" element={<RequireAuth><Messages /></RequireAuth>} />
       <Route path="/soul-winning" element={<RequireAuth><SoulWinning /></RequireAuth>} />
       <Route path="/prayer-fasting" element={<RequireAuth><PrayerFasting /></RequireAuth>} />
+      <Route path="/challenges" element={<RequireAuth><Challenges /></RequireAuth>} />
       <Route path="/reports" element={<RequireAuth><Reports /></RequireAuth>} />
       <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
       <Route path="/admin" element={<RequireAuth adminOnly><Admin /></RequireAuth>} />

@@ -27,12 +27,28 @@ export function useBibleBooks() {
   return query.data || []
 }
 
+/** Fetches scripture text for a reference like "John 3:16" (cached server-side). */
+export function useBibleVerse(reference, enabled = true) {
+  return useQuery({
+    queryKey: ['bible', 'verse', reference],
+    queryFn: async () =>
+      api(`/bible/verse?ref=${encodeURIComponent(reference)}`),
+    enabled: enabled && Boolean(reference),
+    staleTime: 24 * 60 * 60 * 1000,
+    gcTime: 24 * 60 * 60 * 1000,
+    retry: 1,
+  })
+}
+
 export function useBibleProgress() {
   const queryClient = useQueryClient()
   const books = useBibleBooks()
   const query = useQuery({
     queryKey: PROGRESS_KEY,
-    queryFn: async () => (await api('/bible/progress')).progress,
+    queryFn: async () => {
+      const data = await api('/bible/progress')
+      return { progress: data.progress || {}, recent: data.recent || [] }
+    },
   })
 
   const mutation = useMutation({
@@ -40,7 +56,11 @@ export function useBibleProgress() {
       method: 'POST',
       body: { book, chapter, status },
     }),
-    onSuccess: (data) => queryClient.setQueryData(PROGRESS_KEY, data.progress),
+    onSuccess: (data) =>
+      queryClient.setQueryData(PROGRESS_KEY, (old) => ({
+        progress: data.progress,
+        recent: data.recent || old?.recent || [],
+      })),
   })
 
   const cycleChapter = useCallback((bookName, chapter) => {
@@ -50,9 +70,11 @@ export function useBibleProgress() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryClient])
 
-  const progress = query.data || {}
+  const progress = query.data?.progress || {}
+  const recent = query.data?.recent || []
   return {
     progress,
+    recent,
     loading: query.isLoading,
     cycleChapter,
     stats: useMemo(() => bibleStats(progress, books), [progress, books]),

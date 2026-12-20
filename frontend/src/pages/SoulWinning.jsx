@@ -2,10 +2,12 @@ import { useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
+import DeleteButton from '../components/DeleteButton.jsx'
 import { AUDIENCES } from '../data/messages.js'
 import { SOUL_TAGS, SOUL_TAG_LABEL } from '../data/souls.js'
 import { useSouls } from '../api/souls.js'
 import { useSoulTargets } from '../api/admin.js'
+import { errorMessage } from '../api/client.js'
 
 const LABEL = Object.fromEntries(AUDIENCES.map((a) => [a.key, a.label]))
 
@@ -190,9 +192,11 @@ export default function SoulWinning() {
                 <button className="btn ghost sm" type="button" onClick={() => startEdit(s)} aria-label={`Edit ${s.name}`}>
                   <Icon name="edit" />
                 </button>
-                <button className="btn ghost sm" type="button" onClick={() => remove(s.id)} aria-label={`Delete ${s.name}`}>
-                  <Icon name="trash" />
-                </button>
+                <DeleteButton
+                  itemName={`the record for ${s.name}`}
+                  onDelete={() => remove(s.id)}
+                  onError={(err) => setError(errorMessage(err))}
+                />
               </div>
             </motion.div>
           ))}

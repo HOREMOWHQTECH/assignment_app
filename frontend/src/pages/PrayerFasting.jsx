@@ -2,6 +2,7 @@
 import { motion } from 'framer-motion'
 import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
+import DeleteButton from '../components/DeleteButton.jsx'
 import { AUDIENCES } from '../data/messages.js'
 import { usePrayerSessions } from '../api/prayer.js'
 import { useFastingEntries } from '../api/fasting.js'
@@ -328,7 +329,11 @@ export default function PrayerFasting() {
                       {(entry.events || []).map((k) => <em key={k} className={`book-tag ${k}`}>{LABEL[k] || k}</em>)}
                     </span>
                   </div>
-                  <button className="btn ghost sm" type="button" onClick={() => removeFast(entry.id).catch((err) => setError(errorMessage(err)))} aria-label="Delete fast"><Icon name="trash" /></button>
+                  <DeleteButton
+                    itemName={`the fast from ${fmtDate(entry.date)}`}
+                    onDelete={() => removeFast(entry.id)}
+                    onError={(err) => setError(errorMessage(err))}
+                  />
                 </div>
               ))}
             </div>
@@ -383,7 +388,11 @@ export default function PrayerFasting() {
                   {(s.events || []).map((a) => <em key={a} className={`book-tag ${a}`}>{LABEL[a]}</em>)}
                 </span>
               </div>
-              <button className="btn ghost sm" type="button" onClick={() => remove(s.id)} aria-label="Delete session"><Icon name="trash" /></button>
+              <DeleteButton
+                itemName={`the ${fmtClock(secondsOf(s))} prayer session from ${fmtDate(s.date)}`}
+                onDelete={() => remove(s.id)}
+                onError={(err) => setError(errorMessage(err))}
+              />
             </motion.div>
           ))}
           {sessions.length === 0 && (

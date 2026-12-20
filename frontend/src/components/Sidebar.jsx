@@ -11,6 +11,7 @@ const LINKS = [
   { to: '/messages', icon: 'phones', label: 'Messages', module: 'messages' },
   { to: '/soul-winning', icon: 'users', label: 'Soul Winning', module: 'soulWinning' },
   { to: '/prayer-fasting', icon: 'clock', label: 'Prayer & Fasting', module: 'prayer' },
+  { to: '/challenges', icon: 'star', label: 'Challenges', module: 'challenges' },
   { to: '/reports', icon: 'file', label: 'Official Report', module: 'reports' },
 ]
 

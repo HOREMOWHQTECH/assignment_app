@@ -1,10 +1,11 @@
 import { Router } from 'express'
 import { protect } from '../auth/index.js'
 import { Book } from '../schema/Book.js'
+import { BookPage } from '../schema/BookPage.js'
 import { BookProgress } from '../schema/BookProgress.js'
 import { asyncHandler, badRequest, notFound } from '../lib/errors.js'
-import { downloadPdfBuffer, streamImage, streamPdf } from '../lib/gridfs.js'
-import { extractPdfPage } from '../lib/pdf-text.js'
+import { streamImage, streamPdf } from '../lib/gridfs.js'
+import { getCachedPagesWindow, scheduleBackgroundIndex } from '../lib/pdf-cache.js'
 import { integer } from '../lib/validation.js'
 import { serializeBook } from '../lib/serialize.js'
 
@@ -67,18 +68,116 @@ booksRouter.get(
   }),
 )
 
-// Web/mobile-safe reading: return one page of extracted text so browsers never
-// need to embed or download the PDF itself.
+// Web/mobile-safe reading: read-through cached page extraction with windowed batching.
 booksRouter.get(
   '/:id/pages',
   asyncHandler(async (req, res) => {
     const book = await findBook(req.params.id)
     if (!book.pdf || !book.fileId) throw notFound('This book has no uploaded PDF')
-    const buffer = await downloadPdfBuffer(book.fileId.toString())
-    if (!buffer?.length) throw notFound('PDF file not found')
     const requested = Math.max(1, Number(req.query.page) || 1)
-    const page = await extractPdfPage(buffer, requested)
-    res.json({ title: book.title, ...page })
+    const count = Math.min(20, Math.max(1, Number(req.query.count) || 1))
+    const payload = await getCachedPagesWindow({
+      kind: 'book',
+      doc: book,
+      DocModel: Book,
+      PageModel: BookPage,
+      fkField: 'bookId',
+      requestedPage: requested,
+      count,
+    })
+    res.setHeader('Cache-Control', 'private, max-age=300')
+    res.json(payload)
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// Chapter detection for PDF books.
+//
+// Scans the first few lines of every cached page for heading-shaped lines
+// ("Chapter Three", "PART II", ALL-CAPS titles). Running heads that repeat on
+// many pages are filtered out so only real section boundaries survive.
+// ---------------------------------------------------------------------------
+
+const HEADING_PREFIX_RE = /^(?:chapter|part|prologue|epilogue|book|section|act)\b/i
+const NON_HEADING_RE = /^(?:isbn|copyright|all rights|published|printed|first edition|www\.|https?:|@)/i
+
+function isAllCapsHeading(line) {
+  if (/[a-z]/.test(line)) return false
+  const letters = line.replace(/[^A-Za-z]/g, '')
+  const alnum = line.replace(/\s/g, '')
+  return letters.length >= 4 && alnum.length > 0 && letters.length / alnum.length >= 0.5
+}
+
+function detectChapterHeadings(rows, bookTitle = '') {
+  const titleKey = String(bookTitle || '').trim().toLowerCase()
+  const hits = []
+  const frequency = new Map()
+
+  for (const row of rows) {
+    const text = String(row.text || '')
+    const lines = text.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 10)
+    for (const rawLine of lines) {
+      // Headings don't end in sentence punctuation — this filters body lines
+      // that merely start with a heading word ("CHAPTER 7 was born blind?").
+      // Periods and colons are allowed since headings often carry them.
+      if (/[!?…]["'”’)\]]?$/.test(rawLine)) continue
+      const line = rawLine.replace(/[:.\s]+$/, '').trim()
+      if (line.length < 3 || line.length > 64) continue
+      if (NON_HEADING_RE.test(line)) continue
+      const key = line.toLowerCase()
+      if (key === titleKey) continue
+
+      const isHeading = HEADING_PREFIX_RE.test(line) || isAllCapsHeading(line)
+      if (!isHeading) continue
+
+      frequency.set(key, (frequency.get(key) || 0) + 1)
+      hits.push({ page: row.page, title: line })
+      break // one heading candidate per page is enough
+    }
+  }
+
+  // Drop titles that appear on many pages — those are running heads, not chapters.
+  const chapters = hits.filter((h) => (frequency.get(h.title.toLowerCase()) || 0) <= 3)
+
+  // De-duplicate consecutive repeats of the same title.
+  const deduped = []
+  for (const ch of chapters) {
+    const prev = deduped[deduped.length - 1]
+    if (prev && prev.title.toLowerCase() === ch.title.toLowerCase() && prev.page === ch.page) continue
+    deduped.push(ch)
+  }
+
+  return deduped.slice(0, 400)
+}
+
+booksRouter.get(
+  '/:id/chapters',
+  asyncHandler(async (req, res) => {
+    const book = await findBook(req.params.id)
+    if (!book.pdf || !book.fileId) throw notFound('This book has no uploaded PDF')
+
+    // Kick off (or join) the background indexer so chapter coverage keeps
+    // growing as more pages are extracted; the response reflects what is
+    // cached right now.
+    void scheduleBackgroundIndex({
+      kind: 'book',
+      doc: book,
+      DocModel: Book,
+      PageModel: BookPage,
+      fkField: 'bookId',
+    })
+
+    const rows = await BookPage.find({ bookId: book.id }, { page: 1, text: 1 })
+      .sort({ page: 1 })
+      .lean()
+
+    const chapters = detectChapterHeadings(rows, book.title)
+    res.setHeader('Cache-Control', 'private, max-age=60')
+    res.json({
+      chapters,
+      indexed: Boolean(book.indexed),
+      totalPages: Number(book.pages) || 0,
+    })
   }),
 )
 

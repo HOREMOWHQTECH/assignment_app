@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { AuthShell, GoogleButton } from '../components/AuthShell.jsx'
+import PasswordInput from '../components/PasswordInput.jsx'
 import Icon from '../components/Icon.jsx'
 import { COUNTRIES, STATES } from '../data/locations.js'
 import { useAuth } from '../auth/AuthContext.jsx'
@@ -117,10 +118,9 @@ export default function Register() {
 
         <div className="field">
           <label htmlFor="reg-password">Password <em>*</em></label>
-          <input
+          <PasswordInput
             id="reg-password"
             className="input"
-            type="password"
             placeholder="At least 6 characters"
             value={form.password}
             onChange={update('password')}

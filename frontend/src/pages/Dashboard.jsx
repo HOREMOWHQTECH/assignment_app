@@ -3,15 +3,15 @@ import TopBar from '../components/TopBar.jsx'
 import HeroCard from '../components/HeroCard.jsx'
 import GoalCard from '../components/GoalCard.jsx'
 import QuickLog from '../components/QuickLog.jsx'
+import ChallengeStrip from '../components/ChallengeStrip.jsx'
 import AppShell from '../components/AppShell.jsx'
 import { DashboardSkeleton } from '../components/Skeleton.jsx'
-import { useDashboard, useQuickLog } from '../api/dashboard.js'
+import { useDashboard } from '../api/dashboard.js'
 import { errorMessage } from '../api/client.js'
 
 export default function Dashboard() {
   const [selection, setSelection] = useState({ event: 'general', audience: 'general' })
   const { data, isLoading, error } = useDashboard(selection)
-  const quickLog = useQuickLog()
 
   const filters = data?.filters || { events: [], audiences: [] }
 
@@ -35,7 +35,8 @@ export default function Dashboard() {
               <HeroCard user={data.user} />
               <GoalCard goal={data.goal} />
             </div>
-            <QuickLog onLog={(action) => quickLog.mutateAsync(action)} />
+            <QuickLog />
+            <ChallengeStrip event={selection.event} audience={selection.audience} />
           </>
         )}
       </main>

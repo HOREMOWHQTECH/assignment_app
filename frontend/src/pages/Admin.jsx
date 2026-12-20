@@ -1,6 +1,7 @@
 ﻿import { useRef, useState } from 'react'
 import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
+import DeleteButton from '../components/DeleteButton.jsx'
 import { AUDIENCES } from '../data/messages.js'
 import { useAdminBooks, useAdminBibleBooks, useBenchmarks, useSoulTargets, usePrayerTargets, useFastingTargets, useEventTargets } from '../api/admin.js'
 import { useAdminCommentaries } from '../api/commentaries.js'
@@ -18,6 +19,7 @@ const MODULES = [
   { key: 'messages', label: 'Messages' },
   { key: 'soulWinning', label: 'Soul Winning' },
   { key: 'prayer', label: 'Prayer & Fasting' },
+  { key: 'challenges', label: 'Challenges' },
   { key: 'reports', label: 'Official Report' },
 ]
 
@@ -166,7 +168,7 @@ export default function Admin() {
               {customBooks.map((b) => (
                 <div key={b.id} className="admin-row">
                   <span><strong>{b.title}</strong> — {b.author} ({b.audiences.map((a) => AUDIENCE_LABEL[a]).join(', ')})</span>
-                  <button className="btn ghost sm" type="button" onClick={() => removeBook(b.id)}><Icon name="trash" /></button>
+                  <DeleteButton itemName={`the book “${b.title}”`} onDelete={() => removeBook(b.id)} />
                 </div>
               ))}
             </div>
@@ -185,7 +187,7 @@ export default function Admin() {
               {commentaries.map((c) => (
                 <div key={c.id} className="admin-row">
                   <span><strong>{c.title}</strong> — {c.author}{c.pages ? ` · ${c.pages} pages` : ''}{c.searchable ? ' · searchable' : ''}</span>
-                  <button className="btn ghost sm" type="button" onClick={() => removeCommentary(c.id)}><Icon name="trash" /></button>
+                  <DeleteButton itemName={`the commentary “${c.title}”`} onDelete={() => removeCommentary(c.id)} />
                 </div>
               ))}
             </div>
@@ -203,7 +205,7 @@ export default function Admin() {
               {customBible.map((b) => (
                 <div key={b.id} className="admin-row">
                   <span><strong>{b.name}</strong> — {b.chapters} chapters</span>
-                  <button className="btn ghost sm" type="button" onClick={() => removeBibleBook(b.id)}><Icon name="trash" /></button>
+                  <DeleteButton itemName={`the Bible book “${b.name}”`} onDelete={() => removeBibleBook(b.id)} />
                 </div>
               ))}
             </div>

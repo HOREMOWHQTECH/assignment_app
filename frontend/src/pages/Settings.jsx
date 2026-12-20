@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
+import PasswordInput from '../components/PasswordInput.jsx'
 import { useTheme } from '../theme/ThemeContext.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { api, errorMessage } from '../api/client.js'
@@ -289,10 +290,9 @@ export default function Settings() {
           <form className="profile-form" onSubmit={savePassword} noValidate>
             <div className="field">
               <label htmlFor="pw-current">Current password</label>
-              <input
+              <PasswordInput
                 id="pw-current"
                 className="input"
-                type="password"
                 placeholder="Current password"
                 value={passwordForm.current}
                 onChange={(e) => setPasswordForm((f) => ({ ...f, current: e.target.value }))}
@@ -301,10 +301,9 @@ export default function Settings() {
             </div>
             <div className="field">
               <label htmlFor="pw-next">New password</label>
-              <input
+              <PasswordInput
                 id="pw-next"
                 className="input"
-                type="password"
                 placeholder="At least 6 characters"
                 value={passwordForm.next}
                 onChange={(e) => setPasswordForm((f) => ({ ...f, next: e.target.value }))}
@@ -313,10 +312,9 @@ export default function Settings() {
             </div>
             <div className="field">
               <label htmlFor="pw-confirm">Confirm new password</label>
-              <input
+              <PasswordInput
                 id="pw-confirm"
                 className="input"
-                type="password"
                 placeholder="Repeat new password"
                 value={passwordForm.confirm}
                 onChange={(e) => setPasswordForm((f) => ({ ...f, confirm: e.target.value }))}

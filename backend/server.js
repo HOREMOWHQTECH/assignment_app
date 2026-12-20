@@ -6,6 +6,7 @@ import { env } from './lib/env.js'
 import { connectDB } from './lib/db.js'
 import { errorHandler, notFoundHandler } from './lib/errors.js'
 import { seedDatabase } from './scripts/seed.js'
+import { BookPage } from './schema/BookPage.js'
 import { CommentaryPage } from './schema/CommentaryPage.js'
 import { PasswordResetToken } from './schema/PasswordResetToken.js'
 
@@ -13,6 +14,7 @@ import { adminRouter } from './routes/admin.js'
 import { authRouter } from './routes/auth.js'
 import { bibleRouter } from './routes/bible.js'
 import { booksRouter } from './routes/books.js'
+import { challengesRouter } from './routes/challenges.js'
 import { commentariesRouter } from './routes/commentaries.js'
 import { dashboardRouter } from './routes/dashboard.js'
 import { fastingRouter } from './routes/fasting.js'
@@ -51,6 +53,7 @@ app.use('/api/auth', authRouter)
 app.use('/api/bible', bibleRouter)
 app.use('/api/bible-study', bibleRouter)
 app.use('/api/books', booksRouter)
+app.use('/api/challenges', challengesRouter)
 app.use('/api/commentaries', commentariesRouter)
 app.use('/api/messages', messagesRouter)
 app.use('/api/souls', soulsRouter)
@@ -75,6 +78,7 @@ async function start() {
     await connectDB()
   }
 
+  await BookPage.init()
   await CommentaryPage.init()
   await PasswordResetToken.init()
 

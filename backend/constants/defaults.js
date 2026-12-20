@@ -32,6 +32,7 @@ export const APP_SETTINGS = {
     messages: true,
     soulWinning: true,
     prayer: true,
+    challenges: true,
     reports: true,
   },
 }

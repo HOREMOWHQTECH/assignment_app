@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from './client.js'
+import { api, withEntityId } from './client.js'
 
 const KEY = ['souls']
 
@@ -7,7 +7,7 @@ export function useSouls() {
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: KEY,
-    queryFn: async () => (await api('/souls')).souls,
+    queryFn: async () => (await api('/souls')).souls.map(withEntityId),
   })
 
   const invalidate = () => {
@@ -29,7 +29,7 @@ export function useSouls() {
   })
 
   return {
-    souls: query.data || [],
+    souls: (query.data || []).map(withEntityId),
     loading: query.isLoading,
     error: query.error,
     add: addMutation.mutateAsync,

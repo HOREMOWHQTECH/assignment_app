@@ -3,6 +3,7 @@ import { protect } from '../auth/index.js'
 import { Message } from '../schema/Message.js'
 import { asyncHandler, badRequest, notFound } from '../lib/errors.js'
 import { events, requiredText } from '../lib/validation.js'
+import { serializeUserEntry } from '../lib/serialize.js'
 
 export const messagesRouter = Router()
 messagesRouter.use(protect)
@@ -10,7 +11,7 @@ messagesRouter.use(protect)
 messagesRouter.get(
   '/',
   asyncHandler(async (req, res) => {
-    const entries = await Message.find({ user: req.user.id }).sort({ date: -1 }).lean()
+    const entries = (await Message.find({ user: req.user.id }).sort({ date: -1 }).lean()).map(serializeUserEntry)
     res.json({ entries })
   }),
 )

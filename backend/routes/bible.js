@@ -29,7 +29,7 @@ bibleRouter.get(
   '/progress',
   asyncHandler(async (req, res) => {
     const doc = await BibleProgress.findOne({ user: req.user.id }).lean()
-    res.json({ progress: groupProgress(doc?.entries) })
+    res.json({ progress: groupProgress(doc?.entries), recent: (doc?.recent || []).slice(0, 10) })
   }),
 )
 
@@ -57,11 +57,73 @@ const updateProgress = asyncHandler(async (req, res) => {
   else if (!clearing) {
     if (index >= 0) doc.entries[index].status = rawStatus
     else doc.entries.push({ book, chapter, status: rawStatus })
+    if (rawStatus === 'done') {
+      doc.recent = (doc.recent || []).filter((entry) => entry.book !== book)
+      doc.recent.unshift({ book, at: new Date() })
+      doc.recent = doc.recent.slice(0, 10)
+    }
   }
 
   await doc.save()
-  res.json({ progress: groupProgress(doc.entries) })
+  res.json({ progress: groupProgress(doc.entries), recent: (doc.recent || []).slice(0, 10) })
 })
 
 bibleRouter.post('/progress', updateProgress)
 bibleRouter.post('/log', updateProgress)
+
+// ---------------------------------------------------------------------------
+// Scripture lookup for the book reader.
+//
+// Proxies bible-api.com (public-domain WEB translation) server-side so the
+// frontend never talks to a third party directly. Responses are cached in
+// memory — scripture text is immutable, so a day-long TTL is safe.
+// ---------------------------------------------------------------------------
+const VERSE_CACHE_TTL_MS = 24 * 60 * 60 * 1000
+const VERSE_CACHE_MAX = 500
+const verseCache = new Map() // key -> { at, data }
+
+bibleRouter.get(
+  '/verse',
+  asyncHandler(async (req, res) => {
+    const ref = String(req.query.ref || '').trim()
+    if (!ref || ref.length > 80 || !/^[A-Za-z0-9 .,'’\-–:]+$/.test(ref) || !/\d+\s*:\s*\d+/.test(ref)) {
+      throw badRequest('A valid scripture reference like "John 3:16" is required')
+    }
+
+    const key = ref.toLowerCase().replace(/\s+/g, ' ')
+    const hit = verseCache.get(key)
+    if (hit && Date.now() - hit.at < VERSE_CACHE_TTL_MS) {
+      res.setHeader('Cache-Control', 'private, max-age=86400')
+      return res.json(hit.data)
+    }
+
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 8000)
+    try {
+      const upstream = `https://bible-api.com/${encodeURIComponent(key).replace(/%20/g, '+')}?translation=web`
+      const upstreamRes = await fetch(upstream, {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'HOREMOW-Reader/1.0' },
+      })
+      if (!upstreamRes.ok) throw notFound('Scripture reference not found')
+      const data = await upstreamRes.json()
+
+      const payload = {
+        reference: data.reference || ref,
+        translation: data.translation_name || 'World English Bible',
+        verses: (data.verses || []).map((v) => ({ verse: v.verse, text: v.text })),
+      }
+      if (!payload.verses.length) throw notFound('Scripture reference not found')
+
+      if (verseCache.size >= VERSE_CACHE_MAX) {
+        verseCache.delete(verseCache.keys().next().value)
+      }
+      verseCache.set(key, { at: Date.now(), data: payload })
+
+      res.setHeader('Cache-Control', 'private, max-age=86400')
+      res.json(payload)
+    } finally {
+      clearTimeout(timer)
+    }
+  }),
+)

@@ -1,137 +1,194 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, errorMessage } from '../api/client.js'
 
+const PAGE_WINDOW_SIZE = 6
+const PAGE_STALE_TIME_MS = 30 * 60_000
+const PAGE_GC_TIME_MS = 60 * 60_000
+
+function pageWindowKey(endpoint, startPage) {
+  return ['pdf-reader-window', endpoint, startPage]
+}
+
+async function fetchPageWindow(endpoint, startPage, signal) {
+  const data = await api(`${endpoint}?page=${startPage}&count=${PAGE_WINDOW_SIZE}`, { signal })
+  const totalPages = Math.max(0, Number(data.totalPages) || 0)
+  const pages = Array.isArray(data.pages) && data.pages.length > 0
+    ? data.pages.map((item) => ({
+        page: Math.max(1, Number(item.page) || 1),
+        text: item.text || '',
+      }))
+    : [{
+        page: Math.max(1, Number(data.page) || startPage),
+        text: data.text || '',
+      }]
+
+  return {
+    title: data.title || '',
+    totalPages,
+    pages,
+  }
+}
+
 /**
- * Reads a protected PDF as server-converted page text.
- * Keeps the current page visible while the next one loads (no flash).
+ * Protected PDF text reader shared by books and commentaries.
+ * The server extracts and persists page windows; TanStack Query keeps those
+ * same six-page windows in the browser and warms the adjacent windows ahead.
  */
-export default function PdfTextReader({ endpoint, initialPage = 1, onPageChange, title = 'Book' }) {
+export default function PdfTextReader({ endpoint, initialPage = 1, onPageChange, title = 'Document' }) {
+  const queryClient = useQueryClient()
   const [page, setPage] = useState(Math.max(1, Number(initialPage) || 1))
-  const [pageInput, setPageInput] = useState(String(Math.max(1, Number(initialPage) || 1)))
-  const [totalPages, setTotalPages] = useState(0)
-  const [text, setText] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [switching, setSwitching] = useState(false)
-  const [error, setError] = useState('')
-  const cacheRef = useRef(new Map())
-  const requestRef = useRef(0)
   const touchRef = useRef(null)
-
-  const fetchPage = useCallback(async (nextPage, signal) => {
-    const key = String(nextPage)
-    const cached = cacheRef.current.get(key)
-    if (cached) return cached
-    const data = await api(`${endpoint}?page=${nextPage}`, { signal })
-    const normalized = {
-      page: Math.max(1, Number(data.page) || nextPage),
-      totalPages: Number(data.totalPages) || 0,
-      text: data.text || '',
-    }
-    cacheRef.current.set(String(normalized.page), normalized)
-    return normalized
-  }, [endpoint])
-
-  const showPage = useCallback((data) => {
-    setText(data.text || '')
-    setTotalPages(Number(data.totalPages) || 0)
-    setPage(data.page)
-    setPageInput(String(data.page))
-    onPageChange?.(data.page)
-  }, [onPageChange])
-
-  const load = useCallback(async (nextPage) => {
-    const id = ++requestRef.current
-    const cached = cacheRef.current.get(String(nextPage))
-    if (cached) {
-      showPage(cached)
-      setError('')
-      setLoading(false)
-      setSwitching(false)
-    } else if (text) {
-      setSwitching(true)
-      setError('')
-    } else {
-      setLoading(true)
-      setError('')
-    }
-    try {
-      const data = await fetchPage(nextPage)
-      if (id !== requestRef.current) return
-      showPage(data)
-      setError('')
-      if (data.totalPages && data.page < data.totalPages) void fetchPage(data.page + 1).catch(() => {})
-      if (data.page > 1) void fetchPage(data.page - 1).catch(() => {})
-    } catch (err) {
-      if (id !== requestRef.current || err?.name === 'AbortError') return
-      if (!text && !cacheRef.current.size) setError(errorMessage(err))
-    } finally {
-      if (id === requestRef.current) { setLoading(false); setSwitching(false) }
-    }
-  }, [fetchPage, showPage, text])
+  const onPageChangeRef = useRef(onPageChange)
+  const lastNotifiedPageRef = useRef('')
+  onPageChangeRef.current = onPageChange
 
   useEffect(() => {
-    cacheRef.current = new Map()
-    requestRef.current += 1
-    setText('')
-    setTotalPages(0)
-    load(Math.max(1, Number(initialPage) || 1))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [endpoint])
+    const nextPage = Math.max(1, Number(initialPage) || 1)
+    setPage((current) => (current === nextPage ? current : nextPage))
+  }, [endpoint, initialPage])
+
+  const windowStart = Math.floor((page - 1) / PAGE_WINDOW_SIZE) * PAGE_WINDOW_SIZE + 1
+  const pageQuery = useQuery({
+    queryKey: pageWindowKey(endpoint, windowStart),
+    queryFn: ({ signal }) => fetchPageWindow(endpoint, windowStart, signal),
+    enabled: Boolean(endpoint),
+    staleTime: PAGE_STALE_TIME_MS,
+    gcTime: PAGE_GC_TIME_MS,
+  })
+
+  const totalPages = pageQuery.data?.totalPages || 0
+  const pageData = pageQuery.data?.pages.find((item) => item.page === page) || null
+  const isSwitching = pageQuery.isFetching && !pageData
+  const error = pageQuery.error && !pageData ? errorMessage(pageQuery.error) : ''
+
+  // A request for one page returns a six-page window. Warm adjacent windows
+  // once we know the document bounds, so typical next/previous turns are local.
+  useEffect(() => {
+    if (!endpoint || !totalPages) return
+
+    const adjacentStarts = [windowStart - PAGE_WINDOW_SIZE, windowStart + PAGE_WINDOW_SIZE]
+      .filter((start) => start >= 1 && start <= totalPages)
+
+    for (const start of adjacentStarts) {
+      void queryClient.prefetchQuery({
+        queryKey: pageWindowKey(endpoint, start),
+        queryFn: ({ signal }) => fetchPageWindow(endpoint, start, signal),
+        staleTime: PAGE_STALE_TIME_MS,
+        gcTime: PAGE_GC_TIME_MS,
+      })
+    }
+  }, [endpoint, queryClient, totalPages, windowStart])
+
+  // Correct out-of-range saved links after the first response reveals the total.
+  useEffect(() => {
+    if (totalPages > 0 && page > totalPages) setPage(totalPages)
+  }, [page, totalPages])
+
+  useEffect(() => {
+    if (!pageData) return
+    const notifyKey = `${endpoint}:${pageData.page}`
+    if (lastNotifiedPageRef.current === notifyKey) return
+    lastNotifiedPageRef.current = notifyKey
+    onPageChangeRef.current?.(pageData.page)
+  }, [endpoint, pageData])
 
   const goTo = (next) => {
     const value = Math.min(totalPages || Number.POSITIVE_INFINITY, Math.max(1, Number(next) || 1))
-    if (!Number.isFinite(value) || value === page) return
-    load(value)
+    if (Number.isFinite(value) && value !== page) setPage(value)
   }
 
-  const onTouchStart = (e) => {
-    const t = e.changedTouches?.[0]
-    if (!t) return
-    touchRef.current = { x: t.clientX, y: t.clientY }
+  const onTouchStart = (event) => {
+    const touch = event.changedTouches?.[0]
+    if (!touch) return
+    touchRef.current = { x: touch.clientX, y: touch.clientY }
   }
-  const onTouchEnd = (e) => {
+
+  const onTouchEnd = (event) => {
     const start = touchRef.current
-    const t = e.changedTouches?.[0]
+    const touch = event.changedTouches?.[0]
     touchRef.current = null
-    if (!start || !t) return
-    const dx = t.clientX - start.x
-    const dy = t.clientY - start.y
+    if (!start || !touch) return
+
+    const dx = touch.clientX - start.x
+    const dy = touch.clientY - start.y
     if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy)) return
     if (dx < 0) goTo(page + 1)
     else goTo(page - 1)
   }
 
+  const displayPage = pageData?.page || page
+  const canGoNext = totalPages ? page < totalPages : Boolean(pageData)
+
   return (
-    <section style={{ border: '1px solid var(--line)', borderRadius: 18, overflow: 'hidden', background: '#f8f5ef', minHeight: 'calc(100dvh - 90px)', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '10px 12px', borderBottom: '1px solid var(--line)', background: 'rgba(248,245,239,0.97)', position: 'sticky', top: 0, zIndex: 2 }}>
-        <button className="btn ghost sm" type="button" onClick={() => goTo(page - 1)} disabled={page <= 1} style={{ minWidth: 44 }}>Prev</button>
-        <div style={{ textAlign: 'center', lineHeight: 1.2 }}>
-          <div className="sub" style={{ margin: 0, fontSize: 13, color: '#333' }}>{totalPages ? `Page ${page} / ${totalPages}` : `Page ${page}`}{switching ? '…' : ''}</div>
-          <div style={{ fontSize: 11, color: '#7a7468' }}>Swipe left or right to turn pages</div>
+    <section className="flex min-h-[min(720px,calc(100dvh-90px))] flex-col overflow-hidden rounded-[18px] border border-line bg-[#f8f5ef]">
+      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-line bg-[#f8f5ef]/95 px-3 py-2.5 backdrop-blur">
+        <button
+          className="btn ghost sm min-w-11"
+          type="button"
+          onClick={() => goTo(page - 1)}
+          disabled={page <= 1}
+          aria-label="Previous page"
+        >
+          Prev
+        </button>
+        <div className="text-center leading-tight" aria-live="polite">
+          <div className="sub m-0 text-[13px] text-[#333]">
+            {totalPages ? `Page ${displayPage} / ${totalPages}` : `Page ${displayPage}`}
+          </div>
+          <div className="text-[11px] text-[#7a7468]">
+            {isSwitching ? 'Loading next pages…' : 'Swipe left or right to turn pages'}
+          </div>
         </div>
-        <button className="btn ghost sm" type="button" onClick={() => goTo(page + 1)} disabled={totalPages > 0 && page >= totalPages} style={{ minWidth: 44 }}>Next</button>
+        <button
+          className="btn ghost sm min-w-11"
+          type="button"
+          onClick={() => goTo(page + 1)}
+          disabled={!canGoNext}
+          aria-label="Next page"
+        >
+          Next
+        </button>
       </div>
 
       <article
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
-        style={{ padding: '28px 20px 56px', flex: 1, maxWidth: 860, width: '100%', margin: '0 auto', color: '#1d2430', fontFamily: 'Georgia, "Times New Roman", serif', fontSize: 18, lineHeight: 1.9, whiteSpace: 'pre-wrap', wordBreak: 'break-word', opacity: switching ? 0.72 : 1, transition: 'opacity 120ms ease', touchAction: 'pan-y' }}
+        className="mx-auto w-full max-w-[860px] flex-1 whitespace-pre-wrap break-words px-5 pb-14 pt-7 font-book text-[18px] leading-[1.9] text-[#1d2430] sm:px-8"
+        style={{ touchAction: 'pan-y' }}
+        aria-busy={!pageData && pageQuery.isPending}
+        aria-label={`Reading ${title}`}
       >
-        {loading && !text ? (
-          <p className="sub">Opening {title}…</p>
-        ) : error && !text ? (
-          <p className="form-error">{error}</p>
-        ) : text ? (
-          text
-        ) : (
+        {!pageData && pageQuery.isPending ? (
+          <div className="space-y-4 py-4" aria-busy="true" aria-label={`Opening ${title}`}>
+            <div className="sk sk-title w-1/2" />
+            <div className="sk sk-line w-[96%]" />
+            <div className="sk sk-line w-full" />
+            <div className="sk sk-line w-[92%]" />
+            <div className="sk sk-line w-[74%]" />
+            <div className="sk sk-line mt-5 w-[95%]" />
+            <div className="sk sk-line w-[88%]" />
+            <p className="sub pt-2">Opening {title}…</p>
+          </div>
+        ) : error ? (
+          <p className="form-error" role="alert">{error}</p>
+        ) : pageData?.text ? (
+          <div className={isSwitching ? 'opacity-60' : 'opacity-100'}>{pageData.text}</div>
+        ) : pageData ? (
           <p className="sub">This page has no readable text (it may be a scanned image page). Try the next page.</p>
+        ) : (
+          <p className="sub">This page could not be loaded.</p>
         )}
       </article>
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 14px calc(14px + env(safe-area-inset-bottom))', borderTop: '1px solid var(--line)', background: 'rgba(248,245,239,0.97)', position: 'sticky', bottom: 0, zIndex: 2 }}>
-        <button className="btn out sm" type="button" onClick={() => goTo(page - 1)} disabled={page <= 1} style={{ minWidth: 110 }}>← Previous</button>
-        <span className="sub" style={{ margin: 0, fontSize: 12 }}>{totalPages ? `${page} / ${totalPages}` : page}</span>
-        <button className="btn pri sm" type="button" onClick={() => goTo(page + 1)} disabled={totalPages > 0 && page >= totalPages} style={{ minWidth: 110 }}>Next →</button>
+      <div className="sticky bottom-0 z-10 flex items-center justify-between gap-2 border-t border-line bg-[#f8f5ef]/95 px-3 py-3 pb-[calc(12px+env(safe-area-inset-bottom))] backdrop-blur sm:px-4">
+        <button className="btn out sm min-w-24" type="button" onClick={() => goTo(page - 1)} disabled={page <= 1}>
+          ← Previous
+        </button>
+        <span className="sub m-0 text-xs tabular-nums">{totalPages ? `${displayPage} / ${totalPages}` : displayPage}</span>
+        <button className="btn pri sm min-w-24" type="button" onClick={() => goTo(page + 1)} disabled={!canGoNext}>
+          Next →
+        </button>
       </div>
     </section>
   )

@@ -3,6 +3,7 @@ import { protect } from '../auth/index.js'
 import { Soul } from '../schema/Soul.js'
 import { asyncHandler, badRequest, notFound } from '../lib/errors.js'
 import { events, optionalText, requiredText } from '../lib/validation.js'
+import { serializeUserEntry } from '../lib/serialize.js'
 
 export const soulsRouter = Router()
 soulsRouter.use(protect)
@@ -12,7 +13,7 @@ const allowedTags = ['standing', 'conference', 'none']
 soulsRouter.get(
   '/',
   asyncHandler(async (req, res) => {
-    const souls = await Soul.find({ user: req.user.id }).sort({ date: -1 }).lean()
+    const souls = (await Soul.find({ user: req.user.id }).sort({ date: -1 }).lean()).map(serializeUserEntry)
     res.json({ souls })
   }),
 )

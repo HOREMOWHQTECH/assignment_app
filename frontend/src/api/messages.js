@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from './client.js'
+import { api, withEntityId } from './client.js'
 
 const KEY = ['messages']
 
@@ -7,7 +7,7 @@ export function useMessages() {
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: KEY,
-    queryFn: async () => (await api('/messages')).entries,
+    queryFn: async () => (await api('/messages')).entries.map(withEntityId),
   })
 
   const invalidate = () => {
@@ -25,7 +25,7 @@ export function useMessages() {
   })
 
   return {
-    entries: query.data || [],
+    entries: (query.data || []).map(withEntityId),
     loading: query.isLoading,
     error: query.error,
     add: addMutation.mutateAsync,

@@ -8,7 +8,7 @@ export default function GoalRing({ percent = 30 }) {
 
   return (
     <motion.div
-      className="ring"
+      className="goal-ring"
       role="img"
       aria-label={`${percent}% completion`}
       initial={{ opacity: 0, scale: 0.85 }}

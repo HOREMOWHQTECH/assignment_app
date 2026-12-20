@@ -10,9 +10,22 @@ export async function extractPdfPages(buffer) {
   }
 }
 
-function normalizeText(text) {
+const LIGATURE_MAP = {
+  'ﬀ': 'ff', 'ﬁ': 'fi', 'ﬂ': 'fl', 'ﬃ': 'ffi', 'ﬄ': 'ffl', 'ﬅ': 'st', 'ﬆ': 'st',
+}
+
+function sanitizeText(text) {
   return String(text || '')
-    .replace(/\u00a0/g, ' ')
+    .normalize('NFC')
+    .replace(/[\uFB00-\uFB06]/g, (ch) => LIGATURE_MAP[ch] || '')
+    // Private-use glyphs from custom font encodings cannot be rendered — drop them
+    .replace(/[\uE000-\uF8FF]/g, '')
+    .replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, '')
+    .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
+}
+
+function normalizeText(text) {
+  return sanitizeText(text)
     .replace(/[ \t]+/g, ' ')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{4,}/g, '\n\n\n')
@@ -26,7 +39,7 @@ function layoutText(items) {
     .map((item) => {
       const tr = item.transform || [1, 0, 0, 1, 0, 0]
       return {
-        str: String(item.str || '').replace(/\u00a0/g, ' '),
+        str: sanitizeText(item.str).replace(/\u00a0/g, ' '),
         x: Number(tr[4]) || 0,
         y: Number(tr[5]) || 0,
         h: Math.abs(Number(tr[3]) || Number(tr[0]) || 10),
@@ -104,19 +117,24 @@ function layoutText(items) {
   return normalizeText(out)
 }
 
+// Extract a single 1-based page from an already-open PDF document proxy.
+export async function extractPageFromProxy(pdf, pageNumber) {
+  const totalPages = pdf.numPages
+  const page = Math.min(Math.max(1, Number(pageNumber) || 1), Math.max(1, totalPages))
+  const pdfPage = await pdf.getPage(page)
+  const content = await pdfPage.getTextContent()
+  return {
+    totalPages,
+    page,
+    text: layoutText(content.items || []),
+  }
+}
+
 // Extract a single 1-based page. Uses text-item positions to preserve the original page layout.
 export async function extractPdfPage(buffer, pageNumber) {
   const pdf = await getDocumentProxy(new Uint8Array(buffer))
   try {
-    const totalPages = pdf.numPages
-    const page = Math.min(Math.max(1, Number(pageNumber) || 1), Math.max(1, totalPages))
-    const pdfPage = await pdf.getPage(page)
-    const content = await pdfPage.getTextContent()
-    return {
-      totalPages,
-      page,
-      text: layoutText(content.items || []),
-    }
+    return await extractPageFromProxy(pdf, pageNumber)
   } finally {
     await pdf.destroy?.().catch?.(() => {})
   }

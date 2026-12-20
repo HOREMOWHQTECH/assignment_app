@@ -9,10 +9,19 @@ const bibleEntrySchema = new Schema(
   { _id: false },
 )
 
+const bibleRecentSchema = new Schema(
+  {
+    book: { type: String, required: true },
+    at: { type: Date, default: Date.now },
+  },
+  { _id: false },
+)
+
 const bibleProgressSchema = new Schema(
   {
     user: { type: Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
     entries: { type: [bibleEntrySchema], default: [] },
+    recent: { type: [bibleRecentSchema], default: [] },
   },
   { timestamps: true },
 )

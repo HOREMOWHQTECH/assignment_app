@@ -2,11 +2,15 @@
 import { api, apiForm } from './client.js'
 
 const KEY = ['commentaries']
+const CATALOG_STALE_TIME_MS = 5 * 60_000
+const CATALOG_GC_TIME_MS = 30 * 60_000
 
 export function useCommentaries() {
   return useQuery({
     queryKey: KEY,
     queryFn: async () => (await api('/commentaries')).commentaries,
+    staleTime: CATALOG_STALE_TIME_MS,
+    gcTime: CATALOG_GC_TIME_MS,
   })
 }
 

@@ -3,6 +3,7 @@ import { protect } from '../auth/index.js'
 import { FastingEntry } from '../schema/FastingEntry.js'
 import { asyncHandler, badRequest, notFound } from '../lib/errors.js'
 import { events } from '../lib/validation.js'
+import { serializeUserEntry } from '../lib/serialize.js'
 
 export const fastingRouter = Router()
 fastingRouter.use(protect)
@@ -17,7 +18,7 @@ function startOfDay(value) {
 fastingRouter.get(
   '/entries',
   asyncHandler(async (req, res) => {
-    const entries = await FastingEntry.find({ user: req.user.id }).sort({ date: -1 }).lean()
+    const entries = (await FastingEntry.find({ user: req.user.id }).sort({ date: -1 }).lean()).map(serializeUserEntry)
     res.json({ entries })
   }),
 )

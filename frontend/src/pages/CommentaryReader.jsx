@@ -1,4 +1,4 @@
-﻿import { useMemo } from 'react'
+import { useMemo } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import AppShell from '../components/AppShell.jsx'
 import PdfTextReader from '../components/PdfTextReader.jsx'
@@ -12,7 +12,22 @@ export default function CommentaryReader() {
   const commentary = useMemo(() => commentaries.find((c) => c.id === commentaryId), [commentaries, commentaryId])
 
   if (isLoading) {
-    return <AppShell><main><p className="sub">Loading commentary…</p></main></AppShell>
+    return (
+      <AppShell>
+        <main>
+          <div className="space-y-4 py-6 max-w-3xl mx-auto" aria-busy="true" aria-label="Loading commentary">
+            <div className="sk sk-title" style={{ width: '42%' }} />
+            <div className="sk sk-line" style={{ width: '28%' }} />
+            <div className="card space-y-3" style={{ marginTop: 20 }}>
+              <div className="sk sk-line" style={{ width: '95%' }} />
+              <div className="sk sk-line" style={{ width: '100%' }} />
+              <div className="sk sk-line" style={{ width: '91%' }} />
+              <div className="sk sk-line" style={{ width: '66%' }} />
+            </div>
+          </div>
+        </main>
+      </AppShell>
+    )
   }
 
   if (!commentary) {

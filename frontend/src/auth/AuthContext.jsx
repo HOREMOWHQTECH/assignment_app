@@ -3,6 +3,33 @@ import { useQueryClient } from '@tanstack/react-query'
 import { api, clearToken, getToken, setToken as storeToken } from '../api/client.js'
 
 const AuthContext = createContext(null)
+let meRequest = null
+let meRequestToken = null
+
+// React StrictMode re-runs mount effects in development. Share an in-flight
+// session check for the same token so a refresh only makes one /auth/me call.
+function fetchCurrentUser(token) {
+  if (meRequest && meRequestToken === token) return meRequest
+
+  const request = api('/auth/me')
+  meRequest = request
+  meRequestToken = token
+  request.then(
+    () => {
+      if (meRequest === request) {
+        meRequest = null
+        meRequestToken = null
+      }
+    },
+    () => {
+      if (meRequest === request) {
+        meRequest = null
+        meRequestToken = null
+      }
+    },
+  )
+  return request
+}
 
 export function AuthProvider({ children }) {
   const queryClient = useQueryClient()
@@ -16,14 +43,13 @@ export function AuthProvider({ children }) {
       return undefined
     }
     let active = true
-    api('/auth/me')
+    fetchCurrentUser(token)
       .then((data) => { if (active) setUser(data.user) })
       .catch(() => {
+        if (!active || getToken() !== token) return
         clearToken()
-        if (active) {
-          setTokenState(null)
-          setUser(null)
-        }
+        setTokenState(null)
+        setUser(null)
       })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }

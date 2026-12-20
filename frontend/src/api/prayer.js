@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from './client.js'
+import { api, withEntityId } from './client.js'
 
 const KEY = ['prayer', 'sessions']
 
@@ -7,7 +7,7 @@ export function usePrayerSessions() {
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: KEY,
-    queryFn: async () => (await api('/prayer/sessions')).sessions,
+    queryFn: async () => (await api('/prayer/sessions')).sessions.map(withEntityId),
   })
 
   const invalidate = () => {
@@ -25,7 +25,7 @@ export function usePrayerSessions() {
   })
 
   return {
-    sessions: query.data || [],
+    sessions: (query.data || []).map(withEntityId),
     loading: query.isLoading,
     error: query.error,
     add: addMutation.mutateAsync,

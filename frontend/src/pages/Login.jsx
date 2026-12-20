@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { AuthShell, GoogleButton } from '../components/AuthShell.jsx'
+import PasswordInput from '../components/PasswordInput.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { requestGoogleCredential } from '../auth/google.js'
 import { errorMessage } from '../api/client.js'
@@ -49,6 +50,7 @@ export default function Login() {
     <AuthShell
       title="Welcome back"
       subtitle="Sign in to continue your HOREMOW journey."
+      showPageActions={false}
       footer={
         <p className="auth-foot">
           Don't have an account? <Link to="/register">Create one</Link>
@@ -79,10 +81,9 @@ export default function Login() {
             <label htmlFor="login-password">Password</label>
             <Link to="/forgot-password" style={{ fontSize: 13 }}>Forgot password?</Link>
           </div>
-          <input
+          <PasswordInput
             id="login-password"
             className="input"
-            type="password"
             placeholder="••••••••"
             value={form.password}
             onChange={update('password')}

@@ -67,6 +67,15 @@ Frontend module: `api/messages.js`
 
 Frontend module: `api/souls.js`
 
+### Challenges
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/challenges` | Today's daily challenge + this week's weekly challenge, computed from the areas where the user is falling behind (Soul Winning excluded), plus streak and last-7-days history |
+| POST | `/challenges/check-in` | `{ kind: 'daily' \| 'weekly' }` — record a check-in for the current period |
+
+Frontend modules: `api/challenges.js`, `pages/Challenges.jsx`. Daily challenges target the weakest report category with a small same-day action; weekly challenges target the second-weakest category with a +12% progress goal by Sunday. Progress is measured from real activity (Bible study updates, book `lastRead`, messages, prayer minutes, fasts).
+
 ### Prayer & Fasting
 
 | Method | Endpoint | Purpose |

@@ -12,12 +12,20 @@ export function bookStats(progress, books = []) {
 
 const BOOKS_KEY = ['books', 'all']
 const PROGRESS_KEY = ['books', 'progress']
+const CATALOG_STALE_TIME_MS = 5 * 60_000
+const CATALOG_GC_TIME_MS = 30 * 60_000
 
-export function useAllBooks() {
-  const query = useQuery({
+export function useBooksQuery() {
+  return useQuery({
     queryKey: BOOKS_KEY,
     queryFn: async () => (await api('/books')).books,
+    staleTime: CATALOG_STALE_TIME_MS,
+    gcTime: CATALOG_GC_TIME_MS,
   })
+}
+
+export function useAllBooks() {
+  const query = useBooksQuery()
   return query.data || []
 }
 
@@ -78,12 +86,15 @@ export function useBookProgress() {
     },
   })
 
-  const update = useCallback((bookId, patch) => updateMutation.mutateAsync({ bookId, patch }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [updateMutation])
-  const markCompleted = useCallback((bookId, completed = true) => completeMutation.mutateAsync({ bookId, completed }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [completeMutation])
+  const updateMutateRef = useRef(updateMutation.mutateAsync)
+  updateMutateRef.current = updateMutation.mutateAsync
+  const completeMutateRef = useRef(completeMutation.mutateAsync)
+  completeMutateRef.current = completeMutation.mutateAsync
+
+  // Keep callbacks referentially stable across mutation pending/success transitions
+  // so consumer effects depending on `update` never re-trigger in an infinite loop.
+  const update = useCallback((bookId, patch) => updateMutateRef.current({ bookId, patch }), [])
+  const markCompleted = useCallback((bookId, completed = true) => completeMutateRef.current({ bookId, completed }), [])
 
   return {
     progress: query.data || {},
