@@ -127,6 +127,12 @@ export default function PdfTextReader({ endpoint, initialPage = 1, onPageChange,
           <p className="sub">This page has no readable text (it may be a scanned image page). Try the next page.</p>
         )}
       </article>
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 14px calc(14px + env(safe-area-inset-bottom))', borderTop: '1px solid var(--line)', background: 'rgba(248,245,239,0.97)', position: 'sticky', bottom: 0, zIndex: 2 }}>
+        <button className="btn out sm" type="button" onClick={() => goTo(page - 1)} disabled={page <= 1} style={{ minWidth: 110 }}>← Previous</button>
+        <span className="sub" style={{ margin: 0, fontSize: 12 }}>{totalPages ? `${page} / ${totalPages}` : page}</span>
+        <button className="btn pri sm" type="button" onClick={() => goTo(page + 1)} disabled={totalPages > 0 && page >= totalPages} style={{ minWidth: 110 }}>Next →</button>
+      </div>
     </section>
   )
 }
