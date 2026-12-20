@@ -97,6 +97,8 @@ function PageFace({
   page = null,
   remoteBlocks = null,
   isRemote = false,
+  frontMatter = false,
+  folio = null,
   fontSize = 19,
   lang = 'en',
   measureWidth = 0,
@@ -110,31 +112,42 @@ function PageFace({
 
   if (isRemote) {
     return (
-      <div
-        className="h-full overflow-y-auto overscroll-contain"
-        style={{ '--page-h': `${measureHeight || 620}px` }}
-      >
-        <div className="mx-auto w-full max-w-[720px] px-5 pb-14 pt-7">
-          <div className={PAGE_CLASSES.flow} style={{ fontSize: `${fontSize}px` }}>
-            {remoteBlocks ? (
-              <BookBlocks
-                blocks={remoteBlocks}
-                quoteBorder={t?.quoteBorder || 'border-ink/30'}
-                quotes={quotes}
-                onRemoveHighlight={onRemoveHighlight}
-              />
-            ) : (
-              <div className="space-y-3 py-6" aria-busy="true" aria-label="Opening page">
-                <div className="sk sk-title w-1/2" />
-                <div className="sk sk-line w-[96%]" />
-                <div className="sk sk-line w-full" />
-                <div className="sk sk-line w-[92%]" />
-                <div className="sk sk-line w-[70%]" />
-                <p className="sub pt-2">Opening page…</p>
-              </div>
-            )}
+      <div className="flex h-full flex-col">
+        <div
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          style={{ '--page-h': `${measureHeight || 620}px` }}
+        >
+          <div className="mx-auto w-full max-w-[720px] px-5 pb-14 pt-7">
+            <div className={PAGE_CLASSES.flow} style={{ fontSize: `${fontSize}px` }}>
+              {remoteBlocks ? (
+                // Front-matter pages (title/copyright/dedication) are faded so
+                // they read as book furniture, not body content.
+                <div className={frontMatter ? 'opacity-60' : undefined}>
+                  <BookBlocks
+                    blocks={remoteBlocks}
+                    quoteBorder={t?.quoteBorder || 'border-ink/30'}
+                    quotes={quotes}
+                    onRemoveHighlight={onRemoveHighlight}
+                  />
+                </div>
+              ) : (
+                <div className="space-y-3 py-6" aria-busy="true" aria-label="Opening page">
+                  <div className="sk sk-title w-1/2" />
+                  <div className="sk sk-line w-[96%]" />
+                  <div className="sk sk-line w-full" />
+                  <div className="sk sk-line w-[92%]" />
+                  <div className="sk sk-line w-[70%]" />
+                  <p className="sub pt-2">Opening page…</p>
+                </div>
+              )}
+            </div>
           </div>
         </div>
+        {folio != null && (
+          <footer className="shrink-0 select-none pb-2.5 pt-1 text-center text-[10px] tracking-[0.25em] tabular-nums opacity-40">
+            {folio}
+          </footer>
+        )}
       </div>
     )
   }

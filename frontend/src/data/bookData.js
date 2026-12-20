@@ -287,6 +287,11 @@ export function normalizeServerPageToChapter(pageData, bookTitle = 'Book') {
   const chunks = raw.split(/\n{2,}/).map((c) => c.trim()).filter(Boolean)
   const blocks = []
 
+  // Numbered subsections like "3.3 The Power of Prayer" or "1.2.1 Deep Topic"
+  // are headings, not body text — at least one dot is required so plain
+  // enumerations ("3. First do this") and verse-style numbers stay paragraphs.
+  const SUBSECTION_HEADING_RE = /^\d{1,2}(?:\.\d{1,2}){1,3}\.?\s+\S/
+
   for (let i = 0; i < chunks.length; i += 1) {
     const chunk = chunks[i]
     if (/^(\*\s*\*\s*\*|—{3,}|-{3,}|\* \* \*)$/.test(chunk)) {
@@ -301,6 +306,7 @@ export function normalizeServerPageToChapter(pageData, bookTitle = 'Book') {
         l.length <= 72 &&
         !/[.!?]$/.test(l) &&
         (/^(chapter|part|section|book|prologue|epilogue)\b/i.test(l) ||
+          SUBSECTION_HEADING_RE.test(l) ||
           (/^[A-Z0-9 ,.'’\-–—:;()]+$/.test(l) && l.length <= 48)),
     )
 
@@ -319,6 +325,7 @@ export function normalizeServerPageToChapter(pageData, bookTitle = 'Book') {
       chunk.length <= 72 &&
       !/[.!?]$/.test(chunk) &&
       (/^(chapter|part|section)\b/i.test(chunk) ||
+        SUBSECTION_HEADING_RE.test(chunk) ||
         chunk === chunk.toUpperCase() ||
         (i === 0 && chunk.length < 48))
 
