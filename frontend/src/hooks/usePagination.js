@@ -29,13 +29,14 @@ export const PAGE_CLASSES = {
   // the paper frame fixed while allowing its text area to scroll to the end.
   viewport: 'book-page-viewport flex-1 min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain',
   flow: 'w-full book-prose leading-[1.65] hyphens-auto flow-root',
-  footer: 'mt-4 pt-2 shrink-0 text-center text-[9px] font-bold tracking-[0.2em] tabular-nums text-[#9ca3af] select-none',
+  footer: 'page-folio mt-4 pt-2 shrink-0 text-center text-[9px] font-bold tracking-[0.2em] tabular-nums text-[#9ca3af] select-none',
   chapterHeader: 'pt-[5em] mb-8 text-center select-none',
   chapterLabel: 'text-xs uppercase tracking-[0.25em] opacity-60 mb-2 font-medium',
   chapterTitle: 'font-bold text-[2.1rem] md:text-[2.25rem] text-center tracking-wide leading-[1.25] max-w-none m-0',
   chapterDivider: 'mx-auto mt-5 flex items-center justify-center gap-3 w-32 opacity-40',
   h2: 'font-bold text-[1.5rem] mt-8 mb-3 text-left leading-[1.3]',
   h3: 'font-semibold text-[1.25rem] mt-6 mb-2 text-left leading-[1.3]',
+  h3Numbered: 'font-bold text-[1.05rem] mt-6 mb-2 text-center leading-[1.35]',
   pBase: 'my-0 font-normal',
   pJustify: 'text-justify',
   pIndent: 'indent-[1.5em]',
@@ -112,7 +113,7 @@ function createBlockElement(block) {
 
   if (block.type === 'h3') {
     const h3 = document.createElement('h3')
-    h3.className = PAGE_CLASSES.h3
+    h3.className = block.numbered ? PAGE_CLASSES.h3Numbered : PAGE_CLASSES.h3
     h3.textContent = block.text
     return h3
   }

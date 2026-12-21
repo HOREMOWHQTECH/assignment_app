@@ -1,6 +1,5 @@
 import { PAGE_CLASSES } from '../hooks/usePagination.js'
 import { parseInlineRuns } from '../data/bookData.js'
-import { useBibleVerse } from '../api/bibleStudy.js'
 
 /**
  * Splits `text` into segments wrapped by any of `quotes` (saved highlights).
@@ -108,78 +107,6 @@ function renderInlineRuns(runs, quotes, onRemoveHighlight, scriptureRefs = []) {
   })
 }
 
-function normalizeForCompare(s) {
-  return String(s || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-/**
- * Renders a detected scripture citation as a styled verse block: bold reference
- * label, then each verse numbered and set in italic — like a study Bible.
- * Suppressed when the book already quotes the same passage inline, so the
- * text never appears twice in a row.
- */
-function ScriptureVerseBlock({ reference, contextText }) {
-  const { data, isLoading, isError } = useBibleVerse(reference)
-
-  const alreadyQuoted = (() => {
-    if (!data?.verses?.length || !contextText) return false
-    const verseText = normalizeForCompare(data.verses.map((v) => v.text).join(' '))
-    const needle = verseText.split(' ').slice(0, 8).join(' ')
-    if (needle.length < 15) return false
-    return ` ${normalizeForCompare(contextText)} `.includes(` ${needle} `)
-  })()
-
-  if (alreadyQuoted) return null
-
-  if (isLoading) {
-    return (
-      <div
-        className="scripture-block my-5 rounded-xl border border-ink/15 bg-ink/[0.03] px-4 py-3.5"
-        aria-busy="true"
-        aria-label={`Loading ${reference}`}
-      >
-        <p className="text-[10px] font-bold uppercase tracking-[0.22em] opacity-60">{reference}</p>
-        <div className="mt-2.5 space-y-1.5">
-          <div className="sk sk-line w-[92%]" />
-          <div className="sk sk-line w-[74%]" />
-        </div>
-      </div>
-    )
-  }
-
-  if (isError || !data?.verses?.length) {
-    return (
-      <p className="my-4 text-[11px] italic opacity-55">
-        <strong className="font-semibold not-italic">{reference}</strong>
-        {' — scripture text unavailable'}
-      </p>
-    )
-  }
-
-  return (
-    <aside
-      className="scripture-block my-5 rounded-xl border border-accent/30 bg-accent-soft/50 px-4 py-3.5"
-      aria-label={`Scripture: ${data.reference}`}
-    >
-      <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-accent">
-        {data.reference}
-      </p>
-      <div className="mt-2 space-y-1.5">
-        {data.verses.map((v, vi) => (
-          <p key={`${v.verse}-${vi}`} className="font-book text-[0.92em] italic leading-relaxed">
-            <sup className="mr-1.5 font-bold not-italic text-accent">{v.verse}</sup>
-            {v.text}
-          </p>
-        ))}
-      </div>
-    </aside>
-  )
-}
-
 /**
  * Renders a paginated page's typed blocks (chapter header, headings, scene
  * breaks, front matter, paragraphs, quotes) with the exact classes used by
@@ -211,7 +138,7 @@ export default function BookBlocks({ blocks = [], quoteBorder = 'border-ink/30',
 
     if (block.type === 'h3') {
       return (
-        <h3 key={idx} className={PAGE_CLASSES.h3}>
+        <h3 key={idx} className={block.numbered ? PAGE_CLASSES.h3Numbered : PAGE_CLASSES.h3}>
           {block.text}
         </h3>
       )
@@ -261,10 +188,6 @@ export default function BookBlocks({ blocks = [], quoteBorder = 'border-ink/30',
           {renderInlineRuns(epiRuns, quotes, onRemoveHighlight, block.scriptureRefs)}
         </blockquote>
       )
-    }
-
-    if (block.type === 'scripture') {
-      return <ScriptureVerseBlock key={idx} reference={block.ref} contextText={block.contextText} />
     }
 
     const runs = block.runs || parseInlineRuns(block.text)

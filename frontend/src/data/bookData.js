@@ -191,6 +191,25 @@ function stripRunningHeads(text, heads) {
 }
 
 /**
+ * Removes the book's own printed page number from extracted page text. PDF
+ * extraction picks up the folio printed at the top/bottom of each page; left
+ * in the text it gets classified into whatever block it lands in (a trailing
+ * verse quote makes it render italic). The reader renders its own folio, so
+ * the extracted one is always dropped.
+ */
+function stripPrintedFolio(text) {
+  const lines = String(text || '').split('\n')
+  while (lines.length && /^\s*\d{1,4}\s*$/.test(lines[lines.length - 1])) lines.pop()
+  while (lines.length && /^\s*\d{1,4}\s*$/.test(lines[0])) lines.shift()
+  const lastIdx = lines.length - 1
+  if (lastIdx >= 0) {
+    // Glued form: "...end of sentence. 52" — digits after sentence punctuation
+    lines[lastIdx] = lines[lastIdx].replace(/([.!?…]["'”’)\]]?)\s+\d{1,4}\s*$/, '$1')
+  }
+  return lines.join('\n')
+}
+
+/**
  * Converts server-extracted PDF page text into structured typographic blocks
  * so backend-streamed books share the same physical typography rules.
  * Returns a chapter-like object with a `kind` describing the page role:
@@ -198,7 +217,9 @@ function stripRunningHeads(text, heads) {
  * `stripHeads` — running-head strings (e.g. the book title) to remove.
  */
 export function normalizeServerPageToChapter(pageData, bookTitle = 'Book', stripHeads = []) {
-  const extracted = sanitizeBookText(repairSplitWords(String(pageData?.text || '').replace(/\r\n/g, '\n')))
+  const extracted = stripPrintedFolio(
+    sanitizeBookText(repairSplitWords(String(pageData?.text || '').replace(/\r\n/g, '\n'))),
+  )
   const raw = stripHeads.length ? stripRunningHeads(extracted, stripHeads) : extracted
   const pageNum = Math.max(1, Number(pageData?.page) || 1)
 
@@ -317,15 +338,44 @@ export function normalizeServerPageToChapter(pageData, bookTitle = 'Book', strip
   const chunks = raw.split(/\n{2,}/).map((c) => c.trim()).filter(Boolean)
   const blocks = []
 
-  // Numbered subsections like "3.3 The Power of Prayer" or "1.2.1 Deep Topic"
-  // are headings, not body text — at least one dot is required so plain
-  // enumerations ("3. First do this") and verse-style numbers stay paragraphs.
-  const SUBSECTION_HEADING_RE = /^\d{1,2}(?:\.\d{1,2}){1,3}\.?\s+\S/
+  // Numbered subsections like "3.3 The Power of Prayer", "1.2.1 Deep Topic",
+  // or extraction-glued "6.2.3Aman greatly beloved" are headings, not body
+  // text — at least one dot is required so plain enumerations ("3. First do
+  // this") and verse-style numbers stay paragraphs. When the title is glued
+  // to the number with no space, it must start with a capital letter so
+  // decimals/measurements ("1.2.3mm") don't become headings.
+  const SUBSECTION_HEADING_RE = /^\d{1,2}(?:\.\d{1,2}){1,3}\.?(?:\s+\S|\s*[A-Z“"'(])/
+
+  // A quotation is only a blockquote when the chunk is explicitly wrapped —
+  // it must OPEN with a quote mark and CLOSE with one (optional trailing
+  // punctuation). This keeps verse quotations in their own italic class
+  // instead of letting them swallow neighbouring subsection headings.
+  const isQuoteWrapped = (s) => {
+    const t = String(s || '').trim()
+    return (
+      t.length > 40 &&
+      t.length < 700 &&
+      /^["“‘']/.test(t) &&
+      /["”’'][.,;:!?)\]]*$/.test(t)
+    )
+  }
+  const pushBodyBlock = (text) => {
+    const t = String(text || '').replace(/\s*\n\s*/g, ' ').trim()
+    if (!t) return
+    blocks.push(isQuoteWrapped(t) ? { type: 'blockquote', text: t } : { type: 'p', text: t })
+  }
 
   for (let i = 0; i < chunks.length; i += 1) {
     const chunk = chunks[i]
     if (/^(\*\s*\*\s*\*|—{3,}|-{3,}|\* \* \*)$/.test(chunk)) {
       blocks.push({ type: 'scene-break' })
+      continue
+    }
+
+    // Whole-chunk quotations are blockquotes — headings inside quoted
+    // material stay quoted, they are not the book's own subsections.
+    if (isQuoteWrapped(chunk)) {
+      blocks.push({ type: 'blockquote', text: chunk.replace(/\s*\n\s*/g, ' ') })
       continue
     }
 
@@ -343,9 +393,14 @@ export function normalizeServerPageToChapter(pageData, bookTitle = 'Book', strip
     if (headingIdx >= 0 && chunkLines.length > 1) {
       const before = chunkLines.slice(0, headingIdx).join(' ').trim()
       const after = chunkLines.slice(headingIdx + 1).join(' ').trim()
-      if (before) blocks.push({ type: 'p', text: before })
-      blocks.push({ type: 'h3', text: chunkLines[headingIdx] })
-      if (after) blocks.push({ type: 'p', text: after })
+      pushBodyBlock(before)
+      const headingText = chunkLines[headingIdx]
+      blocks.push({
+        type: 'h3',
+        text: headingText,
+        ...(SUBSECTION_HEADING_RE.test(headingText) ? { numbered: true } : {}),
+      })
+      pushBodyBlock(after)
       continue
     }
 
@@ -360,35 +415,23 @@ export function normalizeServerPageToChapter(pageData, bookTitle = 'Book', strip
         (i === 0 && chunk.length < 48))
 
     if (looksLikeHeading) {
-      blocks.push({ type: i === 0 ? 'h2' : 'h3', text: chunk })
-    } else if (/^[“"'].[”"']$/.test(chunkLines[0] || '') && chunk.length > 60 && chunk.length < 360) {
-      blocks.push({ type: 'blockquote', text: chunk.replace(/\s*\n\s*/g, ' ') })
+      if (SUBSECTION_HEADING_RE.test(chunk)) {
+        blocks.push({ type: 'h3', text: chunk, numbered: true })
+      } else {
+        blocks.push({ type: i === 0 ? 'h2' : 'h3', text: chunk })
+      }
     } else {
-      blocks.push({ type: 'p', text: chunk.replace(/\s*\n\s*/g, ' ') })
+      pushBodyBlock(chunk)
     }
   }
 
-  // Plain text of the whole page — used to detect when the book already
-  // quotes a passage inline, so the fetched verse block doesn't duplicate it.
-  const pagePlainText = blocks
-    .map((b) => b.text || (Array.isArray(b.lines) ? b.lines.join(' ') : ''))
-    .join(' ')
-
-  // Detect scripture citations and append a verse block after the paragraph
-  // that cites them, so Bible portions render organized by verse number.
-  const expandedBlocks = []
-  const seenRefs = new Set()
+  // Detect scripture citations so they render styled inline. We intentionally
+  // do NOT inject fetched verse blocks — the book's own quotation is the
+  // single rendering and a second (different-translation) copy would duplicate.
   for (const block of blocks) {
     const blockText = block.text || (Array.isArray(block.lines) ? block.lines.join(' ') : '')
     const refs = findScriptureRefs(blockText)
     if (refs.length) block.scriptureRefs = refs
-    expandedBlocks.push(block)
-    for (const ref of refs) {
-      const key = ref.toLowerCase()
-      if (seenRefs.has(key)) continue
-      seenRefs.add(key)
-      expandedBlocks.push({ type: 'scripture', ref, contextText: pagePlainText })
-    }
   }
 
   return [
@@ -398,7 +441,7 @@ export function normalizeServerPageToChapter(pageData, bookTitle = 'Book', strip
       title: `${bookTitle} · p. ${pageNum}`,
       hideChapterBanner: true,
       kind: 'body',
-      blocks: expandedBlocks,
+      blocks,
     },
   ]
 }

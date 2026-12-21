@@ -167,7 +167,7 @@ function PageFace({
           </div>
         </div>
         {folio != null && (
-          <footer className="shrink-0 select-none pb-2 pt-0.5 text-center text-[9px] font-bold tracking-[0.2em] tabular-nums text-[#9ca3af]">
+          <footer className="page-folio shrink-0 select-none pb-2 pt-0.5 text-center text-[9px] font-bold tracking-[0.2em] tabular-nums text-[#9ca3af]">
             {folio}
           </footer>
         )}

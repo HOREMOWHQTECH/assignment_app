@@ -265,3 +265,12 @@
 [data-theme='dark'] .page-face mark {
   background: rgba(255, 196, 0, 0.22);
 }
+
+/* Printed page number (folio) — always rendered in its own neutral style,
+   never inheriting italic/quote formatting from surrounding content. */
+.page-folio {
+  font-style: normal !important;
+  font-family: var(--font-book, Georgia, 'Times New Roman', serif);
+  font-weight: 700;
+  color: #9ca3af;
+}
