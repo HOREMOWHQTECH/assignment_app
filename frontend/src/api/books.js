@@ -58,6 +58,19 @@ export function useBookCovers(books) {
   return covers
 }
 
+// Cleaned structured blocks (backend/lib/book-text-cleaner.js output),
+// stored on the Book document. Null until a book has been cleaned.
+export function useBookContent(bookId) {
+  return useQuery({
+    queryKey: ['books', bookId, 'content'],
+    queryFn: async () => (await api(`/books/${bookId}/content`)),
+    enabled: Boolean(bookId) && bookId !== 'sample',
+    staleTime: 30 * 60_000,
+    gcTime: 60 * 60_000,
+    retry: false,
+  })
+}
+
 export function useBookProgress() {
   const queryClient = useQueryClient()
   const query = useQuery({

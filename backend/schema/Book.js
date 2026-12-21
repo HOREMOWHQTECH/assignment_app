@@ -10,6 +10,9 @@ const bookSchema = new Schema(
     pdf: { type: Boolean, default: false },
     pages: { type: Number, default: 0 },
     indexed: { type: Boolean, default: false },
+    // Structured blocks produced by lib/book-text-cleaner.js:
+    // { version, cleanedAt, chapters: [{ title, blocks }], toc, report }
+    content: { type: Schema.Types.Mixed, default: null },
     fileId: { type: Schema.Types.ObjectId },
     coverFileId: { type: Schema.Types.ObjectId },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },

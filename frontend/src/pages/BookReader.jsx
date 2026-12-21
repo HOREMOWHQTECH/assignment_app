@@ -11,7 +11,7 @@ import { BOOK_THEMES } from '../components/Page.jsx'
 import { usePagination, PAGE_CLASSES, PAGE_PAD } from '../hooks/usePagination.js'
 import { useSpeechReader } from '../hooks/useSpeechReader.js'
 import { blocksToSpeechText, normalizeServerPageToChapter, SAMPLE_BOOK } from '../data/bookData.js'
-import { useBooksQuery, useBookProgress, useHighlights } from '../api/books.js'
+import { useBooksQuery, useBookProgress, useHighlights, useBookContent } from '../api/books.js'
 import { api, errorMessage } from '../api/client.js'
 import { useAuth } from '../auth/AuthContext.jsx'
 import '../styles/bookReader.css'
@@ -254,6 +254,8 @@ export function PhysicalBookReader({
   endpoint = null,
   initialRemotePage = 1,
   onRemotePageChange,
+  initialContentBlock = null,
+  onContentBlockChange = null,
   headerActions = null,
   backTo = null,
   backLabel = 'Library',
@@ -356,9 +358,30 @@ export function PhysicalBookReader({
     [bookId, pages],
   )
 
+  // Cleaned-content anchor: jump to the page holding a specific block
+  // (derived from the saved PDF page) once pagination first completes.
+  const anchorPendingRef = useRef(Boolean(initialContentBlock))
+  const anchorTargetRef = useRef(initialContentBlock)
+  const onContentBlockChangeRef = useRef(onContentBlockChange)
+  onContentBlockChangeRef.current = onContentBlockChange
+
+  useEffect(() => {
+    if (isRemoteMode || isPaginating || pages.length === 0 || !anchorPendingRef.current) return
+    const target = anchorTargetRef.current
+    if (!target) { anchorPendingRef.current = false; return }
+    const pageIdx = pages.findIndex(
+      (p) => p.chapterId === target.chapterId && p.blocks.some((b) => (b.blockIndex ?? -1) >= target.blockIndex),
+    )
+    if (pageIdx < 0) { anchorPendingRef.current = false; return }
+    const block = pages[pageIdx].blocks.find((b) => (b.blockIndex ?? -1) >= target.blockIndex) || pages[pageIdx].blocks[0]
+    if (block) charOffsetRef.current = block.globalStart
+    setShownIdx(pageIdx)
+    anchorPendingRef.current = false
+  }, [isPaginating, isRemoteMode, pages])
+
   // Keep the reading position stable across re-pagination (resize / font size)
   useEffect(() => {
-    if (isRemoteMode || isPaginating || pages.length === 0) return
+    if (isRemoteMode || isPaginating || pages.length === 0 || anchorPendingRef.current) return
     const idx = findPageIndexByOffset(charOffsetRef.current)
     setShownIdx((prev) => {
       if (prev === idx) return prev
@@ -380,6 +403,14 @@ export function PhysicalBookReader({
       chapterId: page.chapterId,
       updatedAt: Date.now(),
     })
+    const firstBlock = page.blocks?.[0]
+    if (firstBlock && onContentBlockChangeRef.current) {
+      onContentBlockChangeRef.current({
+        chapterId: page.chapterId,
+        blockIndex: firstBlock.blockIndex ?? 0,
+        srcPage: firstBlock.sourcePages?.[0] ?? null,
+      })
+    }
   }, [bookId, isPaginating, isRemoteMode, pages, shownIdx])
 
   // ---------------------------------------------------------------------------
@@ -1324,6 +1355,53 @@ export default function BookReader() {
     [bookId, isStandaloneSample, update],
   )
 
+  // Cleaned structured content (backend cleaner). When present, the book
+  // reads as a continuous measured-pagination stream of blocks.
+  const contentQuery = useBookContent(isStandaloneSample ? null : bookId)
+  const cleanedChapters = useMemo(() => {
+    const chapters = contentQuery.data?.chapters
+    if (!Array.isArray(chapters) || !chapters.length) return null
+    return chapters.map((ch, i) => ({
+      id: `${bookId}-clean-${i}`,
+      number: i + 1,
+      title: String(ch.title || '').replace(/^chapter\s+\S+\s*/i, ''),
+      hideChapterBanner: (ch.blocks || []).some((b) => b.type === 'h1'),
+      blocks: ch.blocks || [],
+    }))
+  }, [bookId, contentQuery.data])
+
+  const cleanedTotalBlocks = useMemo(
+    () => (cleanedChapters || []).reduce((n, ch) => n + ch.blocks.length, 0),
+    [cleanedChapters],
+  )
+
+  // Anchor by block index: first block whose source PDF pages include the
+  // saved reading page.
+  const initialContentBlock = useMemo(() => {
+    if (!cleanedChapters || !saved.page) return null
+    for (const ch of cleanedChapters) {
+      const blockIndex = ch.blocks.findIndex((b) => (b.pages || []).includes(Number(saved.page)))
+      if (blockIndex >= 0) return { chapterId: ch.id, blockIndex }
+    }
+    return null
+  }, [cleanedChapters, saved.page])
+
+  const handleContentBlockChange = useCallback(
+    ({ chapterId, blockIndex, srcPage }) => {
+      if (isStandaloneSample || !bookId || !cleanedChapters || !srcPage) return
+      let global = 0
+      for (const ch of cleanedChapters) {
+        if (ch.id === chapterId) { global += blockIndex; break }
+        global += ch.blocks.length
+      }
+      const percent = cleanedTotalBlocks ? Math.min(100, Math.round((global / cleanedTotalBlocks) * 100)) : undefined
+      update(bookId, { page: srcPage, ...(percent !== undefined ? { percent } : {}) }).catch((err) => {
+        setSyncError(errorMessage(err))
+      })
+    },
+    [bookId, cleanedChapters, cleanedTotalBlocks, isStandaloneSample, update],
+  )
+
   // Standalone sample book preview (/reader or /books/sample)
   if (isStandaloneSample) {
     return (
@@ -1387,7 +1465,25 @@ export default function BookReader() {
   const readerNode = (
     <>
       {syncError && <p className="form-error mb-2">{syncError}</p>}
-      {book.pdf ? (
+      {cleanedChapters ? (
+        <PhysicalBookReader
+          key={`${bookId}-cleaned`}
+          book={{ ...book, chapters: cleanedChapters }}
+          endpoint={null}
+          initialContentBlock={initialContentBlock}
+          onContentBlockChange={handleContentBlockChange}
+          backTo="/books"
+          backLabel="Library"
+          focusMode={focusMode}
+          onToggleFocusMode={() => setFocusMode((f) => !f)}
+          headerActions={
+            <>
+              {focusMode && <PageActions />}
+              {completionControl}
+            </>
+          }
+        />
+      ) : book.pdf ? (
         <>
           <div className="flex w-full flex-wrap items-center justify-between gap-2 pb-2">
             <Link className="btn ghost sm shrink-0" to="/books">

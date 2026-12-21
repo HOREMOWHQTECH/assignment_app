@@ -117,11 +117,52 @@
 
 /* Typography refinement not natively expressible in Tailwind v3 */
 .book-prose {
+  /* Design tokens (single source of truth for reader typography) */
+  --font-size: 1em;
+  --line-height: 1.65;
+  --measure: 65ch;
+  --space-block: 1em;
+  --heading-scale: 1.5;
   text-wrap: pretty;
   font-kerning: normal;
   font-variant-numeric: oldstyle-nums proportional-nums;
   font-variant-ligatures: common-ligatures no-discretionary-ligatures;
   hyphenate-limit-chars: 6 3 3;
+  line-height: var(--line-height);
+  max-width: var(--measure);
+  margin-inline: auto;
+}
+
+/* Body text: left-aligned, normal wrapping (never pre-wrap). */
+.book-prose p {
+  text-align: left;
+  margin-block: 0 var(--space-block);
+}
+
+/* Headings balance; body pretty-wraps. */
+.book-prose h1,
+.book-prose h2,
+.book-prose h3 {
+  text-wrap: balance;
+}
+
+/* Table of contents: title left, dotted leader, page right. */
+.toc-item {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+}
+.toc-leader {
+  flex: 1 1 auto;
+  border-bottom: 1px dotted currentColor;
+  opacity: 0.45;
+  transform: translateY(-2px);
+  min-width: 2em;
+}
+.toc-page {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+  white-space: nowrap;
 }
 
 /* Long unbreakable strings (URLs, emails) wrap instead of overflowing the page */

@@ -11,6 +11,7 @@ import { BookProgress } from '../schema/BookProgress.js'
 import { Commentary } from '../schema/Commentary.js'
 import { CommentaryPage } from '../schema/CommentaryPage.js'
 import { extractPdfPages } from '../lib/pdf-text.js'
+import { cleanBookText } from '../lib/book-text-cleaner.js'
 import { scheduleBackgroundIndex } from '../lib/pdf-cache.js'
 import { asyncHandler, badRequest, forbidden, notFound } from '../lib/errors.js'
 import { getConfig, setConfig } from '../lib/config.js'
@@ -107,6 +108,31 @@ async function createBook({ pdf, cover, title, author, audiences, userId }) {
       PageModel: BookPage,
       fkField: 'bookId',
       buffer: pdf.buffer,
+      onIndexed: async (indexedDoc) => {
+        const rows = await BookPage.find({ bookId: indexedDoc.id }, { page: 1, text: 1 })
+          .sort({ page: 1 })
+          .lean()
+        if (!rows.length) return
+        const { chapters, toc, report } = cleanBookText(rows, { title: indexedDoc.title })
+        await Book.updateOne(
+          { id: indexedDoc.id },
+          {
+            $set: {
+              content: {
+                version: 1,
+                cleanedAt: new Date().toISOString(),
+                chapters,
+                toc,
+                report: {
+                  blocksPerType: report.blocksPerType,
+                  removed: report.removed,
+                  unclassifiedCount: report.unclassifiedCount,
+                },
+              },
+            },
+          },
+        )
+      },
     })
 
     return book

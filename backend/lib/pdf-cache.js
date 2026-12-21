@@ -110,6 +110,7 @@ export function scheduleBackgroundIndex({
   PageModel,
   fkField,
   buffer = null,
+  onIndexed = null,
 }) {
   const cacheKey = `${kind}:${doc.id}`
   if (activeIndexJobs.has(cacheKey) || !doc.fileId) return activeIndexJobs.get(cacheKey)
@@ -147,6 +148,9 @@ export function scheduleBackgroundIndex({
         { id: doc.id },
         { $set: { pages: totalPages, indexed: true } },
       )
+      if (onIndexed) {
+        try { await onIndexed(doc) } catch { /* content cleaning is best-effort */ }
+      }
     } catch {
       // Non-fatal: reads still work via read-through extraction on demand
     } finally {

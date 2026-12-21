@@ -454,7 +454,7 @@ export function normalizeServerPageToChapter(pageData, bookTitle = 'Book', strip
 export function blocksToSpeechText(blocks = []) {
   return blocks
     .map((b) => {
-      if (b.type === 'scene-break') return ''
+      if (b.type === 'scene-break' || b.type === 'toc-item') return ''
       const t = String(b.text || (Array.isArray(b.lines) ? b.lines.join(' ') : '')).trim()
       if (t) return t
       if (b.type === 'chapter-header') {

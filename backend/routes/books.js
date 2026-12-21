@@ -90,6 +90,25 @@ booksRouter.get(
   }),
 )
 
+// Structured reader content (cleaned blocks) when available. The frontend
+// paginates this stream itself; /:id/pages remains the legacy text window.
+booksRouter.get(
+  '/:id/content',
+  asyncHandler(async (req, res) => {
+    const book = await findBook(req.params.id)
+    if (!book.content?.chapters?.length) throw notFound('Structured content has not been generated for this book yet')
+    res.setHeader('Cache-Control', 'private, max-age=300')
+    res.json({
+      bookId: book.id,
+      title: book.title,
+      version: book.content.version || 1,
+      cleanedAt: book.content.cleanedAt || null,
+      chapters: book.content.chapters,
+      toc: book.content.toc || [],
+    })
+  }),
+)
+
 // ---------------------------------------------------------------------------
 // Chapter detection for PDF books.
 //
@@ -166,6 +185,21 @@ booksRouter.get(
       PageModel: BookPage,
       fkField: 'bookId',
     })
+
+    if (book.content?.chapters?.length) {
+      const chapters = book.content.chapters
+        .filter((ch) => !/^front matter$/i.test(ch.title || ''))
+        .map((ch) => ({
+          title: ch.title,
+          page: ch.blocks?.find((b) => Array.isArray(b.pages) && b.pages.length)?.pages?.[0] || 1,
+        }))
+      res.setHeader('Cache-Control', 'private, max-age=60')
+      return res.json({
+        chapters,
+        indexed: true,
+        totalPages: Number(book.pages) || 0,
+      })
+    }
 
     const rows = await BookPage.find({ bookId: book.id }, { page: 1, text: 1 })
       .sort({ page: 1 })

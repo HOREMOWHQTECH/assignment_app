@@ -32,12 +32,17 @@ export const PAGE_CLASSES = {
   footer: 'page-folio mt-4 pt-2 shrink-0 text-center text-[9px] font-bold tracking-[0.2em] tabular-nums text-[#9ca3af] select-none',
   chapterHeader: 'pt-[5em] mb-8 text-center select-none',
   chapterLabel: 'text-xs uppercase tracking-[0.25em] opacity-60 mb-2 font-medium',
-  chapterTitle: 'font-bold text-[2.1rem] md:text-[2.25rem] text-center tracking-wide leading-[1.25] max-w-none m-0',
+  chapterTitle: 'h1 font-bold text-[2.1rem] md:text-[2.25rem] text-center tracking-wide leading-[1.25] max-w-none m-0',
   chapterDivider: 'mx-auto mt-5 flex items-center justify-center gap-3 w-32 opacity-40',
-  h2: 'font-bold text-[1.5rem] mt-8 mb-3 text-left leading-[1.3]',
-  h3: 'font-semibold text-[1.25rem] mt-6 mb-2 text-left leading-[1.3]',
-  h3Numbered: 'font-bold text-[1.05rem] mt-6 mb-2 text-center leading-[1.35]',
-  pBase: 'my-0 font-normal',
+  h2: 'h2 font-bold text-[1.5rem] mt-8 mb-3 text-left leading-[1.3]',
+  h3: 'h3 font-semibold text-[1.25rem] mt-6 mb-2 text-left leading-[1.3]',
+  h3Numbered: 'h3 font-bold text-[1.05rem] mt-6 mb-2 text-center leading-[1.35]',
+  pBase: 'p my-0 font-normal',
+  tocItem: 'toc-item flex items-baseline gap-2 my-1',
+  tocTitle: 'toc-title',
+  tocLeader: 'toc-leader flex-1 border-b border-dotted border-current opacity-40',
+  tocPage: 'toc-page tabular-nums opacity-70 shrink-0',
+  quote: 'quote',
   pJustify: 'text-justify',
   pIndent: 'indent-[1.5em]',
   pNoIndent: 'indent-0',
@@ -82,6 +87,37 @@ function appendRunsToElement(el, runs) {
 }
 
 function createBlockElement(block) {
+  if (block.type === 'toc-item') {
+    const row = document.createElement('div')
+    row.className = PAGE_CLASSES.tocItem
+    const titleEl = document.createElement('span')
+    titleEl.className = PAGE_CLASSES.tocTitle
+    titleEl.textContent = block.title || block.text || ''
+    const leader = document.createElement('span')
+    leader.className = PAGE_CLASSES.tocLeader
+    leader.setAttribute('aria-hidden', 'true')
+    const pageEl = document.createElement('span')
+    pageEl.className = PAGE_CLASSES.tocPage
+    pageEl.textContent = block.pageLabel ?? (block.page != null ? String(block.page) : '')
+    row.append(titleEl, leader, pageEl)
+    return row
+  }
+
+  if (block.type === 'quote') {
+    const bq = document.createElement('blockquote')
+    bq.className = `${PAGE_CLASSES.blockquote} ${PAGE_CLASSES.quote}`
+    const quoteLines = Array.isArray(block.lines) && block.lines.join(' ') === block.plainText
+      ? block.lines
+      : [block.plainText || '']
+    for (const line of quoteLines) {
+      const span = document.createElement('span')
+      span.style.display = 'block'
+      span.textContent = line
+      bq.appendChild(span)
+    }
+    return bq
+  }
+
   if (block.type === 'chapter-header') {
     const header = document.createElement('header')
     header.className = PAGE_CLASSES.chapterHeader
@@ -259,6 +295,7 @@ function prepareChapters(content, dropCap) {
     const preparedBlocks = []
     let prevWasHeadingOrBreak = true
     let sawFirstParagraph = false
+    let blockIndex = -1 // auto chapter-header (below) is -1; raw blocks count from 0
 
     if (!ch.hideChapterBanner) {
       const titleText = ch.title || `Chapter ${ch.number || ''}`
@@ -271,12 +308,78 @@ function prepareChapters(content, dropCap) {
         plainLength: len,
         globalStart: offset,
         globalEnd: offset + len,
+        blockIndex,
+        sourcePages: [],
       })
       offset += len
       prevWasHeadingOrBreak = true
     }
 
+    let rawIndex = 0
     for (const raw of ch.blocks || []) {
+      const myBlockIndex = rawIndex
+      rawIndex += 1
+      // Cleaned-book block types (lib/book-text-cleaner.js output).
+      if (raw.type === 'h1') {
+        const full = String(raw.text || ch.title || '')
+        const numMatch = full.match(/^chapter\s+([^\s]+)\s*/i)
+        const titleText = (numMatch ? full.slice(numMatch[0].length) : full).trim() || full
+        const len = Math.max(1, titleText.length)
+        preparedBlocks.push({
+          type: 'chapter-header',
+          chapterId: ch.id,
+          chapterNumber: numMatch ? numMatch[1] : (ch.number ?? 1),
+          title: titleText,
+          plainLength: len,
+          globalStart: offset,
+          globalEnd: offset + len,
+          blockIndex: myBlockIndex,
+          sourcePages: raw.pages || [],
+        })
+        offset += len
+        prevWasHeadingOrBreak = true
+        continue
+      }
+
+      if (raw.type === 'toc-item') {
+        const titleText = String(raw.title || raw.text || '')
+        const len = Math.max(1, titleText.length + 4)
+        preparedBlocks.push({
+          type: 'toc-item',
+          title: titleText,
+          page: raw.page ?? null,
+          pageLabel: raw.pageLabel ?? (raw.page != null ? String(raw.page) : ''),
+          plainLength: len,
+          globalStart: offset,
+          globalEnd: offset + len,
+          blockIndex: myBlockIndex,
+          sourcePages: raw.pages || [],
+        })
+        offset += len
+        prevWasHeadingOrBreak = true
+        continue
+      }
+
+      if (raw.type === 'quote') {
+        const lines = (Array.isArray(raw.lines) && raw.lines.length ? raw.lines : String(raw.text || '').split('\n')).map(String)
+        const plainText = lines.join(' ')
+        const len = Math.max(1, plainText.length)
+        preparedBlocks.push({
+          type: 'quote',
+          lines,
+          runs: parseInlineRuns(plainText),
+          plainText,
+          plainLength: len,
+          globalStart: offset,
+          globalEnd: offset + len,
+          blockIndex: myBlockIndex,
+          sourcePages: raw.pages || [],
+        })
+        offset += len
+        prevWasHeadingOrBreak = false
+        continue
+      }
+
       if (raw.type === 'scene-break') {
         preparedBlocks.push({
           type: 'scene-break',
@@ -374,11 +477,8 @@ function prepareChapters(content, dropCap) {
       const isFirstChapterPara = raw.type === 'p' && !sawFirstParagraph
       if (raw.type === 'p') sawFirstParagraph = true
 
-      // Justify only real body paragraphs: long enough to form 3+ lines and
-      // free of unbreakable strings (URLs, emails) that would gap badly.
-      const hasUnbreakable = /(?:https?:\/\/|www\.|\S+@\S+\.\S+)/.test(plainText)
-      const justify =
-        raw.type === 'p' && len >= 130 && !hasUnbreakable && !/^[A-Z0-9 ,.'’\-–—:;()]+$/.test(plainText.trim())
+      // Body text is left-aligned (no justification rivers).
+      const justify = false
 
       preparedBlocks.push({
         type: raw.type === 'blockquote' ? 'blockquote' : 'p',
@@ -395,6 +495,21 @@ function prepareChapters(content, dropCap) {
       prevWasHeadingOrBreak = raw.type === 'blockquote'
     }
 
+    // Backfill anchor metadata on blocks pushed by the legacy branches:
+    // blockIndex = index into the chapter's raw blocks, sourcePages from
+    // the cleaner's per-block source-page list when present.
+    let rawCursor = 0
+    const rawList = ch.blocks || []
+    for (const b of preparedBlocks) {
+      if (b.blockIndex === undefined) {
+        b.blockIndex = rawCursor
+        b.sourcePages = rawList[rawCursor]?.pages || []
+        rawCursor += 1
+      } else if (b.blockIndex >= 0) {
+        rawCursor = b.blockIndex + 1
+      }
+    }
+
     return {
       id: ch.id,
       number: ch.number ?? 1,
@@ -406,7 +521,7 @@ function prepareChapters(content, dropCap) {
 
 const FRONT_MATTER_TYPES = new Set(['title-page', 'imprint', 'imprint-line', 'epigraph'])
 // Display-only blocks that must never be split across pages
-const ATOMIC_BLOCK_TYPES = new Set(['title-page', 'imprint', 'imprint-line', 'epigraph'])
+const ATOMIC_BLOCK_TYPES = new Set(['title-page', 'imprint', 'imprint-line', 'epigraph', 'toc-item'])
 
 function toRoman(num) {
   const table = [
@@ -694,7 +809,7 @@ export function usePagination(content, pageWidth, pageHeight, fontSize, options 
         }
 
         // Append at least the first 2 lines of the following prose/blockquote block
-        if (idx < blocks.length && (blocks[idx].type === 'p' || blocks[idx].type === 'blockquote')) {
+        if (idx < blocks.length && (blocks[idx].type === 'p' || blocks[idx].type === 'blockquote' || blocks[idx].type === 'quote')) {
           const nextBlock = blocks[idx]
           const words = tokenizeWords(nextBlock.plainText)
           if (words.length > 0) {

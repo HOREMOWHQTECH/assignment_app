@@ -114,6 +114,35 @@ function renderInlineRuns(runs, quotes, onRemoveHighlight, scriptureRefs = []) {
  */
 export default function BookBlocks({ blocks = [], quoteBorder = 'border-ink/30', quotes = [], onRemoveHighlight }) {
   return blocks.map((block, idx) => {
+    if (block.type === 'toc-item') {
+      return (
+        <div key={idx} className={PAGE_CLASSES.tocItem}>
+          <span className={PAGE_CLASSES.tocTitle}>{block.title || block.text}</span>
+          <span className={PAGE_CLASSES.tocLeader} aria-hidden="true" />
+          <span className={PAGE_CLASSES.tocPage}>{block.pageLabel ?? (block.page != null ? block.page : '')}</span>
+        </div>
+      )
+    }
+
+    if (block.type === 'quote') {
+      const quoteLines = Array.isArray(block.lines) && block.lines.length ? block.lines : [block.text || block.plainText || '']
+      return (
+        <blockquote key={idx} className={`italic pl-6 border-l-2 ${quoteBorder} my-4 text-left ${PAGE_CLASSES.quote}`}>
+          {quoteLines.map((line, li) => (
+            <span key={li} className="quote-line" style={{ display: 'block' }}>
+              <MarkedText text={line} quotes={quotes} onRemoveHighlight={onRemoveHighlight} />
+            </span>
+          ))}
+        </blockquote>
+      )
+    }
+
+    if (block.type === 'h1') {
+      return (
+        <h1 key={idx} className={PAGE_CLASSES.chapterTitle}>{block.text}</h1>
+      )
+    }
+
     if (block.type === 'chapter-header') {
       return (
         <header key={idx} className={PAGE_CLASSES.chapterHeader}>
