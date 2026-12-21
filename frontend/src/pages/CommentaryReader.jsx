@@ -56,6 +56,7 @@ export default function CommentaryReader() {
         {commentary.pdf ? (
           <PdfImageReader
             fileEndpoint={`/commentaries/${commentary.id}/file`}
+            speechEndpoint={`/commentaries/${commentary.id}/pages`}
             initialPage={page}
             title={commentary.title}
           />

@@ -3,7 +3,7 @@
  * Rendered only when the browser supports speechSynthesis. Designed to sit
  * above the reading surface without taking layout space.
  */
-export default function SpeechBar({ speech, active, onToggle, onStop, className = '' }) {
+export default function SpeechBar({ speech, active, onToggle, onStop, className = '', playDisabled = false, playDisabledMessage = 'No readable text on this page' }) {
   if (!speech?.supported) return null
 
   const btn =
@@ -20,9 +20,10 @@ export default function SpeechBar({ speech, active, onToggle, onStop, className 
       <button
         type="button"
         onClick={onToggle}
+        disabled={playDisabled && !active}
         aria-label={active && (speech.speaking || speech.paused) ? 'Pause reading' : 'Play reading'}
-        title={active && (speech.speaking || speech.paused) ? 'Pause' : 'Play'}
-        className={`${btn} ${active ? 'bg-[#1d2430] text-[#f8f5ef]' : 'hover:bg-black/5'}`}
+        title={playDisabled && !active ? playDisabledMessage : active && (speech.speaking || speech.paused) ? 'Pause' : 'Play'}
+        className={`${btn} disabled:cursor-not-allowed disabled:opacity-40 ${active ? 'bg-[#1d2430] text-[#f8f5ef]' : 'hover:bg-black/5'}`}
       >
         {active && speech.speaking && !speech.paused ? (
           <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1" /><rect x="14" y="4" width="5" height="16" rx="1" /></svg>

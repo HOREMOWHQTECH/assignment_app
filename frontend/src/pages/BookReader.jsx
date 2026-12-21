@@ -1506,6 +1506,7 @@ export default function BookReader() {
           </div>
           <PdfImageReader
             fileEndpoint={`/books/${bookId}/file`}
+            speechEndpoint={`/books/${bookId}/pages`}
             initialPage={Math.max(1, Number(saved.page) || 1)}
             onPageChange={handleRemotePageChange}
             title={book.title}

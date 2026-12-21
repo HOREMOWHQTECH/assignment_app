@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import * as pdfjsLib from 'pdfjs-dist'
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { apiPdf, errorMessage } from '../api/client.js'
+import { api, apiPdf, errorMessage } from '../api/client.js'
+import { useSpeechReader } from '../hooks/useSpeechReader.js'
+import SpeechBar from './SpeechBar.jsx'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc
 
@@ -25,6 +28,7 @@ export default function PdfImageReader({
   initialPage = 1,
   onPageChange,
   title = 'Document',
+  speechEndpoint,
   focusMode = false,
   onToggleFocusMode,
 }) {
@@ -34,6 +38,8 @@ export default function PdfImageReader({
   const imageUrlRef = useRef(null)
   const touchRef = useRef(null)
   const notifiedRef = useRef(null)
+  const lastSpeechTextRef = useRef('')
+  const spokenPageRef = useRef(null)
 
   const [status, setStatus] = useState('loading') // loading | ready | error
   const [error, setError] = useState('')
@@ -196,6 +202,77 @@ export default function PdfImageReader({
     setPage((current) => clamp(Number(next) || current, 1, totalPages || current))
   }, [totalPages])
 
+  const speechQuery = useQuery({
+    queryKey: ['pdf-reader-speech-page', speechEndpoint, page],
+    queryFn: ({ signal }) => api(`${speechEndpoint}?page=${page}&count=1`, { signal }),
+    enabled: Boolean(speechEndpoint),
+    staleTime: 30 * 60_000,
+    gcTime: 60 * 60_000,
+  })
+  const speechPage = speechQuery.data?.pages?.find((item) => Number(item.page) === page)
+    || (Number(speechQuery.data?.page) === page ? speechQuery.data : null)
+  const speechText = String(speechPage?.text || '').replace(/\s+/g, ' ').trim()
+  const speechTotalPages = totalPages || Number(speechQuery.data?.totalPages) || 0
+  const [speechActive, setSpeechActive] = useState(false)
+  const advanceSpeechPage = useCallback(() => {
+    setPage((current) => clamp(current + 1, 1, speechTotalPages || current))
+  }, [speechTotalPages])
+  const speech = useSpeechReader({
+    onQueueEnd: () => {
+      if (page !== spokenPageRef.current) return
+      if (page < speechTotalPages) advanceSpeechPage()
+      else setSpeechActive(false)
+    },
+  })
+
+  useEffect(() => {
+    if (!speechActive || speech.paused || !speechQuery.data) return
+    if (!speechText) {
+      if (page < speechTotalPages) advanceSpeechPage()
+      else setSpeechActive(false)
+      return
+    }
+    if (speechText === lastSpeechTextRef.current && page === spokenPageRef.current) return
+    lastSpeechTextRef.current = speechText
+    spokenPageRef.current = page
+    speech.play(speechText)
+  }, [advanceSpeechPage, page, speech, speech.paused, speechActive, speechQuery.data, speechText, speechTotalPages])
+
+  const onSpeechToggle = () => {
+    if (!speechActive) {
+      if (!speechText || status !== 'ready') return
+      lastSpeechTextRef.current = ''
+      setSpeechActive(true)
+      return
+    }
+    if (speech.paused) {
+      speech.resume()
+      return
+    }
+    if (speech.speaking) {
+      speech.pause()
+      return
+    }
+    lastSpeechTextRef.current = ''
+    spokenPageRef.current = page
+    speech.play(speechText)
+  }
+
+  const onSpeechStop = () => {
+    speech.stop()
+    setSpeechActive(false)
+    lastSpeechTextRef.current = ''
+  }
+
+  useEffect(() => () => speech.stop(), [speech.stop])
+
+  useEffect(() => {
+    speech.stop()
+    setSpeechActive(false)
+    lastSpeechTextRef.current = ''
+    spokenPageRef.current = null
+  }, [fileEndpoint, speechEndpoint, speech.stop])
+
   // Keyboard turning (ignored while typing in an input).
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -320,6 +397,21 @@ export default function PdfImageReader({
         <span className="sub" style={{ margin: 0, fontSize: 12 }}>{totalPages ? `${page} / ${totalPages}` : page}</span>
         <button className="btn pri sm" type="button" onClick={() => goTo(page + 1)} disabled={status !== 'ready' || (totalPages > 0 && page >= totalPages)} style={{ minWidth: 110 }}>Next →</button>
       </div>
+
+      {speechEndpoint && (
+        <div className="reader-mobile-chrome pointer-events-none absolute inset-x-0 bottom-16 z-30 flex justify-center">
+          <div className="pointer-events-auto">
+            <SpeechBar
+              speech={speech}
+              active={speechActive}
+              onToggle={onSpeechToggle}
+              onStop={onSpeechStop}
+              playDisabled={!speechText || status !== 'ready'}
+              playDisabledMessage={status === 'ready' ? 'No readable text on this page' : 'Wait for the page to finish loading'}
+            />
+          </div>
+        </div>
+      )}
 
       <style>{`@media print { .pdf-image-reader { display: none !important; } }`}</style>
     </section>
