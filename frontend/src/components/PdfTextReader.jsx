@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, errorMessage } from '../api/client.js'
+import { useSpeechReader } from '../hooks/useSpeechReader.js'
+import SpeechBar from './SpeechBar.jsx'
 
 const PAGE_WINDOW_SIZE = 6
 const PAGE_STALE_TIME_MS = 30 * 60_000
@@ -120,8 +122,57 @@ export default function PdfTextReader({ endpoint, initialPage = 1, onPageChange,
   const displayPage = pageData?.page || page
   const canGoNext = totalPages ? page < totalPages : Boolean(pageData)
 
+  // Audio reader — speaks only the extracted page text and auto-advances
+  // through the document until it ends or the user stops it.
+  const speechText = useMemo(
+    () => (pageData?.text ? pageData.text.replace(/\s+/g, ' ').trim() : ''),
+    [pageData],
+  )
+  const [speechActive, setSpeechActive] = useState(false)
+  const lastSpeechTextRef = useRef('')
+
+  const speech = useSpeechReader({
+    onQueueEnd: () => {
+      if (canGoNext) goTo(page + 1)
+      else setSpeechActive(false)
+    },
+  })
+
+  useEffect(() => {
+    if (!speechActive || speech.paused || !speechText) return
+    if (speechText === lastSpeechTextRef.current) return
+    lastSpeechTextRef.current = speechText
+    speech.play(speechText)
+  }, [speech, speechActive, speech.paused, speechText])
+
+  const onSpeechToggle = () => {
+    if (!speechActive) {
+      lastSpeechTextRef.current = ''
+      setSpeechActive(true)
+      return
+    }
+    if (speech.paused) {
+      speech.resume()
+      return
+    }
+    if (speech.speaking) {
+      speech.pause()
+      return
+    }
+    lastSpeechTextRef.current = ''
+    speech.play(speechText)
+  }
+
+  const onSpeechStop = () => {
+    speech.stop()
+    setSpeechActive(false)
+    lastSpeechTextRef.current = ''
+  }
+
+  useEffect(() => () => speech.stop(), [speech.stop])
+
   return (
-    <section className="flex min-h-[min(720px,calc(100dvh-90px))] flex-col overflow-hidden rounded-[18px] border border-line bg-[#f8f5ef]">
+    <section className="relative flex min-h-[min(720px,calc(100dvh-90px))] flex-col overflow-hidden rounded-[18px] border border-line bg-[#f8f5ef]">
       <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-line bg-[#f8f5ef]/95 px-3 py-2.5 backdrop-blur">
         <button
           className="btn ghost sm min-w-11"
@@ -189,6 +240,13 @@ export default function PdfTextReader({ endpoint, initialPage = 1, onPageChange,
         <button className="btn pri sm min-w-24" type="button" onClick={() => goTo(page + 1)} disabled={!canGoNext}>
           Next →
         </button>
+      </div>
+
+      {/* Audio reader — floats above the page, reads only the page text */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-16 z-30 flex justify-center">
+        <div className="pointer-events-auto">
+          <SpeechBar speech={speech} active={speechActive} onToggle={onSpeechToggle} onStop={onSpeechStop} />
+        </div>
       </div>
     </section>
   )

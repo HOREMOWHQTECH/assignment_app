@@ -5,9 +5,11 @@ import { motion, useReducedMotion } from 'framer-motion'
 import AppShell from '../components/AppShell.jsx'
 import PageActions from '../components/PageActions.jsx'
 import BookBlocks from '../components/BookBlocks.jsx'
+import SpeechBar from '../components/SpeechBar.jsx'
 import { BOOK_THEMES } from '../components/Page.jsx'
 import { usePagination, PAGE_CLASSES, PAGE_PAD } from '../hooks/usePagination.js'
-import { normalizeServerPageToChapter, SAMPLE_BOOK } from '../data/bookData.js'
+import { useSpeechReader } from '../hooks/useSpeechReader.js'
+import { blocksToSpeechText, normalizeServerPageToChapter, SAMPLE_BOOK } from '../data/bookData.js'
 import { useBooksQuery, useBookProgress, useHighlights } from '../api/books.js'
 import { api, errorMessage } from '../api/client.js'
 import { useAuth } from '../auth/AuthContext.jsx'
@@ -518,6 +520,21 @@ export function PhysicalBookReader({
   const highlightsApi = useHighlights(isRemoteMode ? bookId : null)
   const [localHighlights, setLocalHighlights] = useState(() => readLocalHighlights(bookId))
   const [hlPop, setHlPop] = useState(null) // { x, y, quote }
+  // Highlight mode: when on, any text selection is saved instantly (no pill).
+  // Persisted so it survives reloads; highlights themselves live server-side
+  // for library books, so they follow the user across devices.
+  const [highlightMode, setHighlightMode] = useState(
+    () => typeof window !== 'undefined' && window.localStorage.getItem('hl-mode') === '1',
+  )
+  const toggleHighlightMode = useCallback(() => {
+    setHighlightMode((m) => {
+      const next = !m
+      try {
+        window.localStorage.setItem('hl-mode', next ? '1' : '0')
+      } catch {}
+      return next
+    })
+  }, [])
   const touchStartRef = useRef(null)
 
   const allHighlights = isRemoteMode ? highlightsApi.highlights : localHighlights
@@ -542,6 +559,8 @@ export function PhysicalBookReader({
     async (quote) => {
       const q = String(quote || '').trim()
       if (q.length <= 3 || currentPageNum <= 0) return
+      // Don't store the same quote twice on the same page.
+      if (allHighlights.some((h) => Number(h.page) === Number(currentPageNum) && h.quote === q)) return
       if (isRemoteMode) {
         try {
           await highlightsApi.add({ chapter: 0, page: currentPageNum, quote: q })
@@ -556,7 +575,7 @@ export function PhysicalBookReader({
         { chapter: page?.chapterNumber || 0, page: currentPageNum, quote: q },
       ])
     },
-    [currentPageNum, highlightsApi, isRemoteMode, localHighlights, pages, persistLocalHighlights],
+    [allHighlights, currentPageNum, highlightsApi, isRemoteMode, localHighlights, pages, persistLocalHighlights],
   )
 
   const removeHighlight = useCallback(
@@ -752,22 +771,34 @@ export function PhysicalBookReader({
   // ---------------------------------------------------------------------------
   // Text-selection → highlight popover
   // ---------------------------------------------------------------------------
-  const readSelection = useCallback(() => {
+  // Returns the selected quote text, or null. In highlight mode the caller
+  // saves it immediately; otherwise the floating pill is shown instead.
+  const readSelection = useCallback((autoApply = false) => {
     const sel = window.getSelection()
     const text = sel && !sel.isCollapsed ? sel.toString().trim() : ''
     const art = articleRef.current
     if (!text || text.length <= 3 || text.length > 600 || !art || !sel.anchorNode || !art.contains(sel.anchorNode)) {
       setHlPop(null)
-      return false
+      return null
     }
+    if (autoApply) return text
     const rect = sel.getRangeAt(0).getBoundingClientRect()
     if (!rect.width && !rect.height) {
       setHlPop(null)
-      return false
+      return null
     }
     setHlPop({ x: rect.left + rect.width / 2, y: Math.max(10, rect.top), quote: text })
-    return true
+    return text
   }, [])
+
+  const applySelection = useCallback(() => {
+    const quote = readSelection(highlightMode)
+    if (quote && highlightMode) {
+      void saveHighlight(quote)
+      setHlPop(null)
+      window.getSelection()?.removeAllRanges()
+    }
+  }, [highlightMode, readSelection, saveHighlight])
 
   const clearSelectionUi = useCallback(() => {
     setHlPop(null)
@@ -786,7 +817,10 @@ export function PhysicalBookReader({
     if (!start || !touch) return
 
     // A text selection (long-press) wins over the swipe-to-turn gesture.
-    if (readSelection()) return
+    if (readSelection(highlightMode)) {
+      if (highlightMode) applySelection()
+      return
+    }
 
     const dx = touch.clientX - start.x
     const dy = touch.clientY - start.y
@@ -847,6 +881,74 @@ export function PhysicalBookReader({
   const activeRemoteChapterPage = isRemoteMode
     ? [...remoteChapters].reverse().find((c) => c.page <= (shownPage ?? remotePage))?.page ?? 1
     : 0
+
+  // ---------------------------------------------------------------------------
+  // Audio reader — speaks only the book's own text, page by page, and keeps
+  // going across page turns until the book ends or the user stops it.
+  // ---------------------------------------------------------------------------
+  const currentSpeechText = useMemo(() => {
+    if (isRemoteMode) {
+      const num = shownPage ?? remotePage
+      const entry = num != null ? remoteEntryFor(num) : null
+      if (!entry?.text) return ''
+      const chapter = normalizeServerPageToChapter(entry, bookTitle, runningHeads)[0]
+      return blocksToSpeechText(chapter?.blocks || [])
+    }
+    const page = pages[shownIdx]
+    return page ? blocksToSpeechText(page.blocks || []) : ''
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookTitle, isRemoteMode, pages, remoteData, remoteEntryFor, remotePage, runningHeads, shownIdx, shownPage])
+
+  const [speechActive, setSpeechActive] = useState(false)
+  const lastSpeechTextRef = useRef('')
+  const speechAdvanceRef = useRef(null)
+
+  speechAdvanceRef.current = () => {
+    if (canGoNext && !isBusy) {
+      handleNext()
+      return
+    }
+    setSpeechActive(false)
+  }
+
+  const speech = useSpeechReader({ onQueueEnd: () => speechAdvanceRef.current?.() })
+
+  // Speak each new page's text while the reader is active. Pausing freezes
+  // auto-advance too; resuming replays the current page's text.
+  useEffect(() => {
+    if (!speechActive || speech.paused || !currentSpeechText) return
+    if (currentSpeechText === lastSpeechTextRef.current) return
+    lastSpeechTextRef.current = currentSpeechText
+    speech.play(currentSpeechText)
+  }, [currentSpeechText, speech, speechActive, speech.paused])
+
+  const onSpeechToggle = useCallback(() => {
+    if (!speechActive) {
+      lastSpeechTextRef.current = ''
+      setSpeechActive(true)
+      return
+    }
+    if (speech.paused) {
+      speech.resume()
+      return
+    }
+    if (speech.speaking) {
+      speech.pause()
+      return
+    }
+    // Idle between pages — replay the current page's text.
+    lastSpeechTextRef.current = ''
+    speech.play(currentSpeechText)
+  }, [currentSpeechText, speech, speechActive])
+
+  const onSpeechStop = useCallback(() => {
+    speech.stop()
+    setSpeechActive(false)
+    lastSpeechTextRef.current = ''
+  }, [speech])
+
+  // Stop talking if the reader unmounts or the book changes.
+  useEffect(() => () => speech.stop(), [speech.stop])
 
   // Exact available-height measurement for the embedded (non-focus) reader:
   // the shell fills everything between its top edge and the bottom of the
@@ -1041,6 +1143,21 @@ export function PhysicalBookReader({
             </button>
           </div>
 
+          {/* Highlight mode toggle — select text to mark it instantly */}
+          <button
+            type="button"
+            onClick={toggleHighlightMode}
+            aria-pressed={highlightMode}
+            title={highlightMode ? 'Highlight mode on — select text to mark it' : 'Highlight mode off'}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current ${highlightMode ? t.activePill : `${t.border} ${t.buttonHover}`}`}
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m9 11-6 6v3h9l3-3" />
+              <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
+            </svg>
+            <span className="hidden sm:inline">Highlight</span>
+          </button>
+
           {!isRemoteMode && (
             <button
               type="button"
@@ -1079,7 +1196,7 @@ export function PhysicalBookReader({
           ref={articleRef}
           className="relative min-h-0 flex-1 overflow-hidden"
           style={{ perspective: '1600px' }}
-          onMouseUp={readSelection}
+          onMouseUp={applySelection}
           onMouseDown={() => setHlPop(null)}
           onTouchStart={onTouchStart}
           onTouchEnd={onTouchEnd}
@@ -1118,6 +1235,18 @@ export function PhysicalBookReader({
               </div>
             </motion.div>
           )}
+
+          {/* Audio reader — floats above the page, reads only book text */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-30 flex justify-center">
+            <div className="pointer-events-auto">
+              <SpeechBar
+                speech={speech}
+                active={speechActive}
+                onToggle={onSpeechToggle}
+                onStop={onSpeechStop}
+              />
+            </div>
+          </div>
         </div>
 
         {/* Bottom bar: Previous / X of N / Next */}

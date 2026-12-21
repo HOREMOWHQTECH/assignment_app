@@ -446,6 +446,26 @@ export function normalizeServerPageToChapter(pageData, bookTitle = 'Book', strip
   ]
 }
 
+/**
+ * Extracts only the book's own text from structured page blocks for the
+ * audio reader — headings, paragraphs, quotes and front matter in reading
+ * order. Scene breaks and chrome are skipped so TTS never reads UI text.
+ */
+export function blocksToSpeechText(blocks = []) {
+  return blocks
+    .map((b) => {
+      if (b.type === 'scene-break') return ''
+      const t = String(b.text || (Array.isArray(b.lines) ? b.lines.join(' ') : '')).trim()
+      if (t) return t
+      if (b.type === 'chapter-header') {
+        return `Chapter ${b.chapterNumber || ''} ${b.title || ''}`.trim()
+      }
+      return ''
+    })
+    .filter(Boolean)
+    .join(' ')
+}
+
 export const SAMPLE_BOOK = {
   id: 'the-quiet-lantern',
   title: 'The Quiet Lantern',
