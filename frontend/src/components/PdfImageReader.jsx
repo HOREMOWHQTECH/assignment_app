@@ -1,0 +1,308 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import * as pdfjsLib from 'pdfjs-dist'
+import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { apiPdf, errorMessage } from '../api/client.js'
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc
+
+const MAX_RENDER_WIDTH = 2400
+
+function clamp(n, min, max) {
+  return Math.max(min, Math.min(max, n))
+}
+
+/**
+ * Renders each PDF page as an image (canvas -> blob -> <img>) so the page
+ * keeps its original layout, fonts, tables and illustrations.
+ *
+ * The protected PDF is fetched into memory with the auth header and is
+ * never exposed as a direct link, object URL, <iframe> embed or download
+ * anchor. Only the currently rendered page image exists in the DOM, and
+ * right-click / drag / save shortcuts are blocked on the reader surface.
+ */
+export default function PdfImageReader({ fileEndpoint, initialPage = 1, onPageChange, title = 'Document' }) {
+  const wrapRef = useRef(null)
+  const docRef = useRef(null)
+  const renderTaskRef = useRef(null)
+  const imageUrlRef = useRef(null)
+  const touchRef = useRef(null)
+  const notifiedRef = useRef(null)
+
+  const [status, setStatus] = useState('loading') // loading | ready | error
+  const [error, setError] = useState('')
+  const [page, setPage] = useState(Math.max(1, Number(initialPage) || 1))
+  const [totalPages, setTotalPages] = useState(0)
+  const [pageSize, setPageSize] = useState(null) // { width, height } at scale 1
+  const [containerWidth, setContainerWidth] = useState(0)
+  const [zoom, setZoom] = useState(null) // null = fit width
+  const [imageUrl, setImageUrl] = useState(null)
+  const [rendering, setRendering] = useState(false)
+
+  const onPageChangeRef = useRef(onPageChange)
+  onPageChangeRef.current = onPageChange
+
+  // Saved page may arrive (from progress sync) after mount but before the
+  // PDF buffer finishes downloading — always open at the latest value.
+  const initialPageRef = useRef(initialPage)
+  initialPageRef.current = initialPage
+
+  const clearImage = useCallback(() => {
+    if (imageUrlRef.current) {
+      URL.revokeObjectURL(imageUrlRef.current)
+      imageUrlRef.current = null
+    }
+    setImageUrl(null)
+  }, [])
+
+  // Measure the scroll container so "fit width" tracks resizes/orientation.
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return undefined
+    const measure = () => setContainerWidth(Math.max(280, el.clientWidth - 24))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [status])
+
+  // Load the protected PDF into memory (no downloadable URL is created).
+  useEffect(() => {
+    let active = true
+    const controller = new AbortController()
+    setStatus('loading')
+    setError('')
+    setTotalPages(0)
+    setPageSize(null)
+    clearImage()
+
+    ;(async () => {
+      try {
+        const buffer = await apiPdf(fileEndpoint, { signal: controller.signal })
+        const data = buffer instanceof Uint8Array ? buffer.slice() : new Uint8Array(buffer.slice(0))
+        const doc = await pdfjsLib.getDocument({ data }).promise
+        if (!active) {
+          doc.destroy()
+          return
+        }
+        docRef.current = doc
+        setTotalPages(doc.numPages)
+        const start = clamp(Number(initialPageRef.current) || 1, 1, doc.numPages)
+        const firstPage = await doc.getPage(start)
+        if (!active) return
+        const viewport = firstPage.getViewport({ scale: 1 })
+        setPageSize({ width: viewport.width, height: viewport.height })
+        setPage(start)
+        setStatus('ready')
+      } catch (err) {
+        if (!active || err?.name === 'AbortError') return
+        setError(errorMessage(err))
+        setStatus('error')
+      }
+    })()
+
+    return () => {
+      active = false
+      controller.abort()
+      try { renderTaskRef.current?.cancel() } catch { /* already done */ }
+      docRef.current?.destroy()
+      docRef.current = null
+    }
+    // initialPage is intentionally only applied on (re)load of a document.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileEndpoint])
+
+  const fitScale = pageSize && containerWidth
+    ? clamp(containerWidth / pageSize.width, 0.4, 3)
+    : 1
+  const effectiveScale = zoom == null ? fitScale : zoom
+
+  // Render the current page to an off-screen canvas, then show it as an image.
+  useEffect(() => {
+    const doc = docRef.current
+    if (!doc || status !== 'ready') return undefined
+    let active = true
+    setRendering(true)
+
+    ;(async () => {
+      try {
+        try { renderTaskRef.current?.cancel() } catch { /* already done */ }
+        const pdfPage = await doc.getPage(page)
+        if (!active) return
+        const base = pdfPage.getViewport({ scale: 1 })
+        setPageSize((prev) => (
+          prev && prev.width === base.width && prev.height === base.height
+            ? prev
+            : { width: base.width, height: base.height }
+        ))
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2)
+        const pixelScale = Math.min(effectiveScale * dpr, MAX_RENDER_WIDTH / base.width)
+        const viewport = pdfPage.getViewport({ scale: pixelScale })
+
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.floor(viewport.width)
+        canvas.height = Math.floor(viewport.height)
+        const context = canvas.getContext('2d', { alpha: false })
+        context.fillStyle = '#ffffff'
+        context.fillRect(0, 0, canvas.width, canvas.height)
+
+        const task = pdfPage.render({ canvasContext: context, viewport })
+        renderTaskRef.current = task
+        await task.promise
+        if (!active) return
+
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+        if (!active || !blob) return
+
+        if (imageUrlRef.current) URL.revokeObjectURL(imageUrlRef.current)
+        const url = URL.createObjectURL(blob)
+        imageUrlRef.current = url
+        setImageUrl(url)
+
+        const notifyKey = `${fileEndpoint}:${page}`
+        if (notifiedRef.current !== notifyKey) {
+          notifiedRef.current = notifyKey
+          onPageChangeRef.current?.(page, doc.numPages)
+        }
+      } catch (err) {
+        if (active && err?.name !== 'RenderingCancelledException') {
+          setError(err?.message || 'Could not render this page.')
+        }
+      } finally {
+        if (active) setRendering(false)
+      }
+    })()
+
+    return () => {
+      active = false
+      try { renderTaskRef.current?.cancel() } catch { /* already done */ }
+    }
+  }, [effectiveScale, fileEndpoint, page, status])
+
+  // Revoke the last page image on unmount.
+  useEffect(() => () => {
+    if (imageUrlRef.current) URL.revokeObjectURL(imageUrlRef.current)
+    imageUrlRef.current = null
+  }, [])
+
+  const goTo = useCallback((next) => {
+    setPage((current) => clamp(Number(next) || current, 1, totalPages || current))
+  }, [totalPages])
+
+  // Keyboard turning (ignored while typing in an input).
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const tag = e.target?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return
+      if (e.key === 'ArrowRight') goTo(page + 1)
+      else if (e.key === 'ArrowLeft') goTo(page - 1)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [goTo, page])
+
+  const onTouchStart = (e) => {
+    const t = e.changedTouches?.[0]
+    if (t) touchRef.current = { x: t.clientX, y: t.clientY }
+  }
+  const onTouchEnd = (e) => {
+    const start = touchRef.current
+    touchRef.current = null
+    const t = e.changedTouches?.[0]
+    if (!start || !t) return
+    const dx = t.clientX - start.x
+    const dy = t.clientY - start.y
+    if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy)) return
+    goTo(dx < 0 ? page + 1 : page - 1)
+  }
+
+  // Block the native save/copy affordances on the rendered page surface.
+  const blockSave = (e) => e.preventDefault()
+  const onKeyDownCapture = (e) => {
+    const mod = e.metaKey || e.ctrlKey
+    if (mod && ['s', 'p'].includes(e.key.toLowerCase())) e.preventDefault()
+  }
+
+  const zoomBy = (delta) => setZoom((current) => clamp(Number(((current ?? fitScale) + delta).toFixed(2)), 0.5, 4))
+
+  return (
+    <section
+      className="pdf-image-reader"
+      onContextMenu={blockSave}
+      onDragStart={blockSave}
+      onCopy={blockSave}
+      onKeyDownCapture={onKeyDownCapture}
+      aria-label={`Reading ${title}`}
+      style={{
+        border: '1px solid var(--line)',
+        borderRadius: 18,
+        overflow: 'hidden',
+        background: '#ece8df',
+        minHeight: 'calc(100dvh - 90px)',
+        display: 'flex',
+        flexDirection: 'column',
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '10px 12px', borderBottom: '1px solid var(--line)', background: 'rgba(248,245,239,0.97)', position: 'sticky', top: 0, zIndex: 2, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <button className="btn ghost sm" type="button" onClick={() => goTo(page - 1)} disabled={page <= 1 || status !== 'ready'}>Prev</button>
+          <span className="sub" style={{ margin: 0, minWidth: 90, textAlign: 'center' }}>
+            {totalPages ? `Page ${page} / ${totalPages}` : 'Loading…'}
+          </span>
+          <button className="btn ghost sm" type="button" onClick={() => goTo(page + 1)} disabled={status !== 'ready' || (totalPages > 0 && page >= totalPages)}>Next</button>
+        </div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <button className="btn ghost sm" type="button" onClick={() => zoomBy(-0.15)} disabled={status !== 'ready'} aria-label="Zoom out">−</button>
+          <button className="btn ghost sm" type="button" onClick={() => setZoom(null)} disabled={status !== 'ready'}>Fit</button>
+          <button className="btn ghost sm" type="button" onClick={() => zoomBy(0.15)} disabled={status !== 'ready'} aria-label="Zoom in">+</button>
+        </div>
+      </div>
+
+      <div
+        ref={wrapRef}
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+        style={{ flex: 1, overflow: 'auto', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: 12, touchAction: 'pan-y', background: '#d9d3c3' }}
+      >
+        {status === 'loading' && <p className="sub" style={{ padding: 32 }}>Opening {title}…</p>}
+        {status === 'error' && <p className="form-error" style={{ padding: 24 }}>{error || 'Could not open this document.'}</p>}
+        {status === 'ready' && !imageUrl && <p className="sub" style={{ padding: 32 }}>Rendering page…</p>}
+        {imageUrl && (
+          <img
+            src={imageUrl}
+            alt={`${title} — page ${page}`}
+            draggable={false}
+            onContextMenu={blockSave}
+            onDragStart={blockSave}
+            style={{
+              // Show the page exactly as authored: full sheet at its natural
+              // aspect ratio, scaled only to fit the reader viewport (never
+              // re-flowed into a text column).
+              display: 'block',
+              width: 'auto',
+              height: 'auto',
+              maxWidth: '100%',
+              maxHeight: zoom == null ? 'calc(100dvh - 210px)' : 'none',
+              objectFit: 'contain',
+              background: '#fff',
+              boxShadow: '0 2px 18px rgba(0,0,0,0.18)',
+              opacity: rendering ? 0.65 : 1,
+              pointerEvents: 'none',
+            }}
+          />
+        )}
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 14px calc(14px + env(safe-area-inset-bottom))', borderTop: '1px solid var(--line)', background: 'rgba(248,245,239,0.97)', position: 'sticky', bottom: 0, zIndex: 2 }}>
+        <button className="btn out sm" type="button" onClick={() => goTo(page - 1)} disabled={page <= 1 || status !== 'ready'} style={{ minWidth: 110 }}>← Previous</button>
+        <span className="sub" style={{ margin: 0, fontSize: 12 }}>{totalPages ? `${page} / ${totalPages}` : page}</span>
+        <button className="btn pri sm" type="button" onClick={() => goTo(page + 1)} disabled={status !== 'ready' || (totalPages > 0 && page >= totalPages)} style={{ minWidth: 110 }}>Next →</button>
+      </div>
+
+      <style>{`@media print { .pdf-image-reader { display: none !important; } }`}</style>
+    </section>
+  )
+}

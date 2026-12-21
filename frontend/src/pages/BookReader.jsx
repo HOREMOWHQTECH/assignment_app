@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion, useReducedMotion } from 'framer-motion'
 import AppShell from '../components/AppShell.jsx'
 import PageActions from '../components/PageActions.jsx'
+import PdfImageReader from '../components/PdfImageReader.jsx'
 import BookBlocks from '../components/BookBlocks.jsx'
 import SpeechBar from '../components/SpeechBar.jsx'
 import { BOOK_THEMES } from '../components/Page.jsx'
@@ -1369,38 +1370,62 @@ export default function BookReader() {
     )
   }
 
+  const completionControl = !saved.completed ? (
+    <button
+      className="btn pri sm"
+      type="button"
+      onClick={() => markCompleted(bookId, true)}
+    >
+      Done
+    </button>
+  ) : (
+    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-accent-soft text-accent text-xs font-bold">
+      Completed
+    </span>
+  )
+
   const readerNode = (
     <>
       {syncError && <p className="form-error mb-2">{syncError}</p>}
-      <PhysicalBookReader
-        key={bookId}
-        book={book.pdf ? book : fallbackSampleBook}
-        endpoint={book.pdf ? `/books/${bookId}/pages` : null}
-        initialRemotePage={Math.max(1, Number(saved.page) || 1)}
-        onRemotePageChange={handleRemotePageChange}
-        backTo="/books"
-        backLabel="Library"
-        focusMode={focusMode}
-        onToggleFocusMode={() => setFocusMode((f) => !f)}
-        headerActions={
-          <>
-            {focusMode && <PageActions />}
-            {!saved.completed ? (
-              <button
-                className="btn pri sm"
-                type="button"
-                onClick={() => markCompleted(bookId, true)}
-              >
-                Done
-              </button>
-            ) : (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-accent-soft text-accent text-xs font-bold">
-                Completed
-              </span>
-            )}
-          </>
-        }
-      />
+      {book.pdf ? (
+        <>
+          <div className="flex w-full flex-wrap items-center justify-between gap-2 pb-2">
+            <Link className="btn ghost sm shrink-0" to="/books">
+              &larr; Library
+            </Link>
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-[var(--muted)]">{book.title}</span>
+              {completionControl}
+            </div>
+          </div>
+          <div className="w-full">
+            <PdfImageReader
+              fileEndpoint={`/books/${bookId}/file`}
+              initialPage={Math.max(1, Number(saved.page) || 1)}
+              onPageChange={handleRemotePageChange}
+              title={book.title}
+            />
+          </div>
+        </>
+      ) : (
+        <PhysicalBookReader
+          key={bookId}
+          book={fallbackSampleBook}
+          endpoint={null}
+          initialRemotePage={Math.max(1, Number(saved.page) || 1)}
+          onRemotePageChange={handleRemotePageChange}
+          backTo="/books"
+          backLabel="Library"
+          focusMode={focusMode}
+          onToggleFocusMode={() => setFocusMode((f) => !f)}
+          headerActions={
+            <>
+              {focusMode && <PageActions />}
+              {completionControl}
+            </>
+          }
+        />
+      )}
     </>
   )
 
