@@ -29,7 +29,7 @@ export const PAGE_CLASSES = {
   // the paper frame fixed while allowing its text area to scroll to the end.
   viewport: 'book-page-viewport flex-1 min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain',
   flow: 'w-full book-prose leading-[1.65] hyphens-auto flow-root',
-  footer: 'mt-4 pt-2 shrink-0 text-center text-[10px] tracking-[0.25em] opacity-40 tabular-nums select-none',
+  footer: 'mt-4 pt-2 shrink-0 text-center text-[9px] font-bold tracking-[0.2em] tabular-nums text-[#9ca3af] select-none',
   chapterHeader: 'pt-[5em] mb-8 text-center select-none',
   chapterLabel: 'text-xs uppercase tracking-[0.25em] opacity-60 mb-2 font-medium',
   chapterTitle: 'font-bold text-[2.1rem] md:text-[2.25rem] text-center tracking-wide leading-[1.25] max-w-none m-0',

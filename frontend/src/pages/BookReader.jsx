@@ -88,6 +88,29 @@ function readLocalHighlights(bookId) {
 }
 
 /**
+ * Extracts the running-head candidate from a page's raw text: the first
+ * non-empty line, collapsing the doubled "Title Title" form that appears
+ * when two facing pages' headers merge during extraction.
+ */
+function runningHeadCandidate(text) {
+  const line = String(text || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .find(Boolean) || ''
+  // The cap must allow the doubled "Title Title" running-head form (~2× a
+  // normal title length) or those pages would be skipped entirely.
+  if (line.length < 4 || line.length > 200) return ''
+  const lower = line.toLowerCase()
+  const mid = Math.floor(line.length / 2)
+  for (let i = Math.max(2, mid - 3); i <= Math.min(line.length - 2, mid + 3); i += 1) {
+    const a = line.slice(0, i).trim().toLowerCase()
+    const b = line.slice(i).trim().toLowerCase()
+    if (a.length >= 4 && a === b) return line.slice(0, i).trim()
+  }
+  return line
+}
+
+/**
  * One side of the flipping leaf. Structured (chapter) books render the
  * measured pagination blocks inside the same shell geometry the measuring
  * container uses; remote PDF books render the extracted page text like the
@@ -144,7 +167,7 @@ function PageFace({
           </div>
         </div>
         {folio != null && (
-          <footer className="shrink-0 select-none pb-2.5 pt-1 text-center text-[10px] tracking-[0.25em] tabular-nums opacity-40">
+          <footer className="shrink-0 select-none pb-2 pt-0.5 text-center text-[9px] font-bold tracking-[0.2em] tabular-nums text-[#9ca3af]">
             {folio}
           </footer>
         )}
@@ -423,6 +446,31 @@ export function PhysicalBookReader({
     return items
   }, [remoteChaptersQuery.data])
 
+  // Running heads: the book title repeated at the top of every PDF page.
+  // Detected from the first line of every page currently in the query cache;
+  // a line that opens >=40% of loaded pages (min 3) is treated as a running
+  // head and stripped during block normalization. Recomputed as new page
+  // windows are fetched (remotePage/shownPage are intentional deps).
+  const runningHeads = useMemo(() => {
+    if (!isRemoteMode || !remoteTotalPages) return []
+    const counts = new Map()
+    let loaded = 0
+    const maxScan = Math.min(remoteTotalPages, 80)
+    for (let p = 1; p <= maxScan; p += 1) {
+      const entry = queryClient.getQueryData(['book-reader-page', endpoint, p])
+      const text = entry?.text
+      if (!text) continue
+      loaded += 1
+      const candidate = runningHeadCandidate(text).toLowerCase()
+      if (candidate) counts.set(candidate, (counts.get(candidate) || 0) + 1)
+    }
+    if (loaded < 3) return []
+    const threshold = Math.max(3, Math.ceil(loaded * 0.4))
+    return [...counts.entries()]
+      .filter(([, c]) => c >= threshold)
+      .map(([h]) => h)
+  }, [endpoint, isRemoteMode, queryClient, remotePage, remoteTotalPages, shownPage])
+
   // Warm the next page window so turns stay local
   useEffect(() => {
     if (!isRemoteMode || !remotePage) return
@@ -561,7 +609,7 @@ export function PhysicalBookReader({
         // Structure the extracted PDF text into typed blocks so headings,
         // quotes and front matter render bold/organized like the sample book.
         const remoteChapter = entry?.text
-          ? normalizeServerPageToChapter(entry, bookTitle)[0]
+          ? normalizeServerPageToChapter(entry, bookTitle, runningHeads)[0]
           : null
         const remoteBlocks = remoteChapter?.blocks.map((b, idx) => {
           const plain = b.text || (Array.isArray(b.lines) ? b.lines.join(' ') : '')
@@ -607,7 +655,7 @@ export function PhysicalBookReader({
       )
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allHighlights, area, bookTitle, faceQuotesFor, fontSize, isRecomputing, isRemoteMode, lang, remoteEntryFor, removeHighlight, samplePageFor, t],
+    [allHighlights, area, bookTitle, faceQuotesFor, fontSize, isRecomputing, isRemoteMode, lang, remoteEntryFor, removeHighlight, runningHeads, samplePageFor, t],
   )
 
   const finishFlip = useCallback(() => {
@@ -672,6 +720,16 @@ export function PhysicalBookReader({
     },
     [flip, isPullingRemote, isRemoteMode, remotePage, remoteTotalPages],
   )
+
+  // ESC exits focus mode
+  useEffect(() => {
+    if (!focusMode || !onToggleFocusMode) return undefined
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onToggleFocusMode()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [focusMode, onToggleFocusMode])
 
   // Keyboard navigation
   useEffect(() => {
@@ -832,15 +890,17 @@ export function PhysicalBookReader({
       ref={shellRef}
       style={shellHeight ? { height: `${shellHeight}px` } : undefined}
       className={[
-        'flex w-full flex-col gap-2',
+        'relative flex w-full flex-col gap-2',
         focusMode
-          ? 'h-[100dvh] p-2 sm:p-3 bg-[#E9E6DD]'
+          ? 'h-[100dvh] px-3 pb-3 pt-11 reader-canvas'
           : shellHeight
             ? 'min-h-0'
             : 'min-h-[calc(100dvh-10rem)]',
       ].join(' ')}
     >
-      {/* Header: back link + focus/actions */}
+      {/* Header: back link + focus/actions (hidden in focus mode — the book
+          owns the whole screen there; Exit Focus floats + ESC exits) */}
+      {!focusMode && (
       <div className="mx-auto flex w-full max-w-5xl shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           {backTo && (
@@ -858,6 +918,14 @@ export function PhysicalBookReader({
           {headerActions}
         </div>
       </div>
+      )}
+
+      {/* Floating exit control — the only chrome in focus mode */}
+      {focusMode && onToggleFocusMode && (
+        <button type="button" onClick={onToggleFocusMode} className="focus-exit" aria-label="Exit focus mode">
+          Exit Focus
+        </button>
+      )}
 
       {/* Reader card — same chrome as the Bible commentary reader */}
       <section

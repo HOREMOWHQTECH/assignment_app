@@ -207,6 +207,51 @@
   }
 }
 
+/* Focus-mode canvas: matches the app theme so chrome text stays readable
+   (app dark mode uses data-theme='dark' or prefers-color-scheme). */
+.reader-canvas {
+  background: #e9e6dd;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .reader-canvas {
+    background: #10151a;
+  }
+}
+
+:root[data-theme='dark'] .reader-canvas {
+  background: #10151a;
+}
+
+/* Minimal floating exit control shown only in focus mode */
+.focus-exit {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 40;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.12));
+  background: var(--surface, rgba(255, 255, 255, 0.85));
+  color: var(--text, #14201a);
+  font: 600 12px Manrope, system-ui, sans-serif;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.focus-exit:hover {
+  background: var(--soft, rgba(0, 0, 0, 0.06));
+}
+
+/* Inline scripture citations ("John 3:16") styled like study-Bible refs */
+.scripture-ref {
+  font-weight: 700;
+  color: var(--accent, #059669);
+  white-space: nowrap;
+}
+
 /* Saved-highlight marks inside typeset book pages (remote pages use .page-text mark) */
 .book-prose mark,
 .page-face mark {

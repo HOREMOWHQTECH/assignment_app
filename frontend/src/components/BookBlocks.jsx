@@ -7,15 +7,15 @@ import { useBibleVerse } from '../api/bibleStudy.js'
  * Each quote is `{ quote, index }`; matched segments carry the highlight index
  * so clicking a mark can remove it.
  */
-export function splitMarked(text, quotes = []) {
-  let segments = [{ text: String(text ?? ''), mark: -1 }]
+export function splitMarked(text, quotes = [], scriptureRefs = []) {
+  let segments = [{ text: String(text ?? ''), mark: -1, ref: false }]
   for (const entry of quotes) {
     const q = typeof entry === 'string' ? entry : entry?.quote
     const markIndex = typeof entry === 'string' ? -1 : entry?.index ?? -1
     if (!q || q.length <= 3) continue
     const next = []
     for (const seg of segments) {
-      if (seg.mark !== -1 || !seg.text) {
+      if (seg.mark !== -1 || seg.ref || !seg.text) {
         next.push(seg)
         continue
       }
@@ -24,19 +24,45 @@ export function splitMarked(text, quotes = []) {
         next.push(seg)
         continue
       }
-      if (at > 0) next.push({ text: seg.text.slice(0, at), mark: -1 })
-      next.push({ text: q, mark: markIndex })
+      if (at > 0) next.push({ text: seg.text.slice(0, at), mark: -1, ref: false })
+      next.push({ text: q, mark: markIndex, ref: false })
       const rest = seg.text.slice(at + q.length)
-      if (rest) next.push({ text: rest, mark: -1 })
+      if (rest) next.push({ text: rest, mark: -1, ref: false })
+    }
+    segments = next
+  }
+  // Scripture citations render bold like study-Bible cross references.
+  for (const ref of scriptureRefs) {
+    if (!ref) continue
+    const lowerRef = ref.toLowerCase()
+    const next = []
+    for (const seg of segments) {
+      if (seg.mark !== -1 || seg.ref || !seg.text) {
+        next.push(seg)
+        continue
+      }
+      const at = seg.text.toLowerCase().indexOf(lowerRef)
+      if (at === -1) {
+        next.push(seg)
+        continue
+      }
+      if (at > 0) next.push({ text: seg.text.slice(0, at), mark: -1, ref: false })
+      next.push({ text: seg.text.slice(at, at + ref.length), mark: -1, ref: true })
+      const rest = seg.text.slice(at + ref.length)
+      if (rest) next.push({ text: rest, mark: -1, ref: false })
     }
     segments = next
   }
   return segments
 }
 
-function MarkedText({ text, quotes, onRemoveHighlight }) {
-  return splitMarked(text, quotes).map((seg, i) =>
-    seg.mark !== -1 ? (
+function MarkedText({ text, quotes, scriptureRefs, onRemoveHighlight }) {
+  return splitMarked(text, quotes, scriptureRefs).map((seg, i) =>
+    seg.ref ? (
+      <strong key={i} className="scripture-ref">
+        {seg.text}
+      </strong>
+    ) : seg.mark !== -1 ? (
       <mark
         key={i}
         data-hl={seg.mark}
@@ -52,14 +78,14 @@ function MarkedText({ text, quotes, onRemoveHighlight }) {
   )
 }
 
-function renderInlineRuns(runs, quotes, onRemoveHighlight) {
+function renderInlineRuns(runs, quotes, onRemoveHighlight, scriptureRefs = []) {
   return runs.map((run, idx) => {
     const key = `r${idx}`
     if (run.bold && run.italic) {
       return (
         <strong key={key}>
           <em>
-            <MarkedText text={run.text} quotes={quotes} onRemoveHighlight={onRemoveHighlight} />
+            <MarkedText text={run.text} quotes={quotes} scriptureRefs={scriptureRefs} onRemoveHighlight={onRemoveHighlight} />
           </em>
         </strong>
       )
@@ -67,27 +93,47 @@ function renderInlineRuns(runs, quotes, onRemoveHighlight) {
     if (run.bold) {
       return (
         <strong key={key}>
-          <MarkedText text={run.text} quotes={quotes} onRemoveHighlight={onRemoveHighlight} />
+          <MarkedText text={run.text} quotes={quotes} scriptureRefs={scriptureRefs} onRemoveHighlight={onRemoveHighlight} />
         </strong>
       )
     }
     if (run.italic) {
       return (
         <em key={key}>
-          <MarkedText text={run.text} quotes={quotes} onRemoveHighlight={onRemoveHighlight} />
+          <MarkedText text={run.text} quotes={quotes} scriptureRefs={scriptureRefs} onRemoveHighlight={onRemoveHighlight} />
         </em>
       )
     }
-    return <MarkedText key={key} text={run.text} quotes={quotes} onRemoveHighlight={onRemoveHighlight} />
+    return <MarkedText key={key} text={run.text} quotes={quotes} scriptureRefs={scriptureRefs} onRemoveHighlight={onRemoveHighlight} />
   })
+}
+
+function normalizeForCompare(s) {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 /**
  * Renders a detected scripture citation as a styled verse block: bold reference
  * label, then each verse numbered and set in italic — like a study Bible.
+ * Suppressed when the book already quotes the same passage inline, so the
+ * text never appears twice in a row.
  */
-function ScriptureVerseBlock({ reference }) {
+function ScriptureVerseBlock({ reference, contextText }) {
   const { data, isLoading, isError } = useBibleVerse(reference)
+
+  const alreadyQuoted = (() => {
+    if (!data?.verses?.length || !contextText) return false
+    const verseText = normalizeForCompare(data.verses.map((v) => v.text).join(' '))
+    const needle = verseText.split(' ').slice(0, 8).join(' ')
+    if (needle.length < 15) return false
+    return ` ${normalizeForCompare(contextText)} `.includes(` ${needle} `)
+  })()
+
+  if (alreadyQuoted) return null
 
   if (isLoading) {
     return (
@@ -121,9 +167,6 @@ function ScriptureVerseBlock({ reference }) {
     >
       <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-accent">
         {data.reference}
-        <span className="ml-2 font-medium normal-case tracking-normal opacity-60">
-          {data.translation}
-        </span>
       </p>
       <div className="mt-2 space-y-1.5">
         {data.verses.map((v, vi) => (
@@ -215,13 +258,13 @@ export default function BookBlocks({ blocks = [], quoteBorder = 'border-ink/30',
       const epiRuns = block.runs || parseInlineRuns(block.text)
       return (
         <blockquote key={idx} className={PAGE_CLASSES.epigraph}>
-          {renderInlineRuns(epiRuns, quotes, onRemoveHighlight)}
+          {renderInlineRuns(epiRuns, quotes, onRemoveHighlight, block.scriptureRefs)}
         </blockquote>
       )
     }
 
     if (block.type === 'scripture') {
-      return <ScriptureVerseBlock key={idx} reference={block.ref} />
+      return <ScriptureVerseBlock key={idx} reference={block.ref} contextText={block.contextText} />
     }
 
     const runs = block.runs || parseInlineRuns(block.text)
@@ -232,7 +275,7 @@ export default function BookBlocks({ blocks = [], quoteBorder = 'border-ink/30',
           key={idx}
           className={`italic pl-6 border-l-2 ${quoteBorder} my-4 text-left`}
         >
-          {renderInlineRuns(runs, quotes, onRemoveHighlight)}
+          {renderInlineRuns(runs, quotes, onRemoveHighlight, block.scriptureRefs)}
         </blockquote>
       )
     }
@@ -251,7 +294,7 @@ export default function BookBlocks({ blocks = [], quoteBorder = 'border-ink/30',
           .filter(Boolean)
           .join(' ')}
       >
-        {renderInlineRuns(runs, quotes, onRemoveHighlight)}
+        {renderInlineRuns(runs, quotes, onRemoveHighlight, block.scriptureRefs)}
       </p>
     )
   })

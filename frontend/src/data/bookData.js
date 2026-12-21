@@ -163,13 +163,43 @@ export function findScriptureRefs(text = '') {
 }
 
 /**
+ * Removes running heads — the book title repeated at the top of every PDF
+ * page — from the first few lines of extracted text. Heads may appear alone
+ * on a line or glued to the start of a body line ("Title body text…"), and
+ * may repeat twice when two facing pages' headers merge.
+ */
+function stripRunningHeads(text, heads) {
+  const normalized = (heads || [])
+    .map((h) => String(h || '').toLowerCase().replace(/\s+/g, ' ').trim().replace(/[\s.,:;\-–—]+$/, ''))
+    .filter((h) => h.length >= 4)
+  if (!normalized.length) return text
+  const sorted = [...normalized].sort((a, b) => b.length - a.length)
+
+  const lines = text.split('\n')
+  const limit = Math.min(lines.length, 6)
+  for (let i = 0; i < limit; i += 1) {
+    let rest = lines[i]
+    for (let guard = 0; guard < 4; guard += 1) {
+      const lower = rest.trimStart().toLowerCase()
+      const head = sorted.find((h) => lower.startsWith(h))
+      if (!head) break
+      rest = rest.trimStart().slice(head.length).replace(/^[\s\-–—:;,.]+/, '')
+    }
+    lines[i] = rest
+  }
+  return lines.join('\n')
+}
+
+/**
  * Converts server-extracted PDF page text into structured typographic blocks
  * so backend-streamed books share the same physical typography rules.
  * Returns a chapter-like object with a `kind` describing the page role:
  * 'title' | 'copyright' | 'dedication' | 'body'
+ * `stripHeads` — running-head strings (e.g. the book title) to remove.
  */
-export function normalizeServerPageToChapter(pageData, bookTitle = 'Book') {
-  const raw = sanitizeBookText(repairSplitWords(String(pageData?.text || '').replace(/\r\n/g, '\n')))
+export function normalizeServerPageToChapter(pageData, bookTitle = 'Book', stripHeads = []) {
+  const extracted = sanitizeBookText(repairSplitWords(String(pageData?.text || '').replace(/\r\n/g, '\n')))
+  const raw = stripHeads.length ? stripRunningHeads(extracted, stripHeads) : extracted
   const pageNum = Math.max(1, Number(pageData?.page) || 1)
 
   if (!raw) {
@@ -338,18 +368,26 @@ export function normalizeServerPageToChapter(pageData, bookTitle = 'Book') {
     }
   }
 
+  // Plain text of the whole page — used to detect when the book already
+  // quotes a passage inline, so the fetched verse block doesn't duplicate it.
+  const pagePlainText = blocks
+    .map((b) => b.text || (Array.isArray(b.lines) ? b.lines.join(' ') : ''))
+    .join(' ')
+
   // Detect scripture citations and append a verse block after the paragraph
   // that cites them, so Bible portions render organized by verse number.
   const expandedBlocks = []
   const seenRefs = new Set()
   for (const block of blocks) {
-    expandedBlocks.push(block)
     const blockText = block.text || (Array.isArray(block.lines) ? block.lines.join(' ') : '')
-    for (const ref of findScriptureRefs(blockText)) {
+    const refs = findScriptureRefs(blockText)
+    if (refs.length) block.scriptureRefs = refs
+    expandedBlocks.push(block)
+    for (const ref of refs) {
       const key = ref.toLowerCase()
       if (seenRefs.has(key)) continue
       seenRefs.add(key)
-      expandedBlocks.push({ type: 'scripture', ref })
+      expandedBlocks.push({ type: 'scripture', ref, contextText: pagePlainText })
     }
   }
 
