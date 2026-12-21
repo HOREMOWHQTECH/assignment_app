@@ -772,16 +772,6 @@ export function PhysicalBookReader({
     [flip, isPullingRemote, isRemoteMode, remotePage, remoteTotalPages],
   )
 
-  // ESC exits focus mode
-  useEffect(() => {
-    if (!focusMode || !onToggleFocusMode) return undefined
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') onToggleFocusMode()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [focusMode, onToggleFocusMode])
-
   // Keyboard navigation
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -1022,14 +1012,16 @@ export function PhysicalBookReader({
   return (
     <div
       ref={shellRef}
-      style={shellHeight ? { height: `${shellHeight}px` } : undefined}
+      style={focusMode
+        ? { paddingTop: 'max(48px, env(safe-area-inset-top))' }
+        : shellHeight ? { height: `${shellHeight}px` } : undefined}
       className={[
-        'relative flex w-full flex-col gap-2',
+        'flex w-full flex-col gap-2',
         focusMode
-          ? 'h-[100dvh] px-3 pb-3 pt-11 reader-canvas'
+          ? 'fixed inset-0 z-[100] h-[100dvh] overflow-hidden px-0 pb-0 reader-canvas reader-focus-mobile'
           : shellHeight
-            ? 'min-h-0'
-            : 'min-h-[calc(100dvh-10rem)]',
+            ? 'relative min-h-0'
+            : 'relative min-h-[calc(100dvh-10rem)]',
       ].join(' ')}
     >
       {/* Header: back link + focus/actions (hidden in focus mode — the book
@@ -1046,7 +1038,7 @@ export function PhysicalBookReader({
         <div className="flex items-center gap-2">
           {onToggleFocusMode && (
             <button type="button" onClick={onToggleFocusMode} className="btn ghost sm">
-              {focusMode ? 'Exit Focus' : 'Focus Mode'}
+              Focus Mode
             </button>
           )}
           {headerActions}
@@ -1056,7 +1048,7 @@ export function PhysicalBookReader({
 
       {/* Floating exit control — the only chrome in focus mode */}
       {focusMode && onToggleFocusMode && (
-        <button type="button" onClick={onToggleFocusMode} className="focus-exit" aria-label="Exit focus mode">
+        <button type="button" onClick={onToggleFocusMode} className="focus-exit" aria-label="Exit focus mode" aria-keyshortcuts="Escape" title="Exit focus mode (Esc)">
           Exit Focus
         </button>
       )}
@@ -1064,7 +1056,8 @@ export function PhysicalBookReader({
       {/* Reader card — same chrome as the Bible commentary reader */}
       <section
         className={[
-          'mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col overflow-hidden rounded-[18px] border shadow-sm',
+          'mx-auto flex min-h-0 w-full flex-1 flex-col overflow-hidden',
+          focusMode ? 'max-w-none rounded-none border-0 shadow-none' : 'max-w-5xl rounded-[18px] border shadow-sm',
           t.border,
           t.surface,
         ].join(' ')}
@@ -1072,7 +1065,7 @@ export function PhysicalBookReader({
         {/* Top bar: Prev / Page X of N / Next */}
         <div
           className={[
-            'sticky top-0 z-10 flex items-center justify-between gap-2 border-b px-3 py-2 backdrop-blur sm:px-4',
+            'reader-mobile-chrome sticky top-0 z-10 flex items-center justify-between gap-2 border-b px-3 py-2 backdrop-blur sm:px-4',
             t.border,
             'bg-inherit',
           ].join(' ')}
@@ -1096,7 +1089,7 @@ export function PhysicalBookReader({
         {/* Controls strip: chapters, font size, drop cap, theme */}
         <div
           className={[
-            'flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5 sm:px-4',
+            'reader-mobile-chrome flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5 sm:px-4',
             t.border,
             'bg-inherit',
           ].join(' ')}
@@ -1269,7 +1262,7 @@ export function PhysicalBookReader({
           )}
 
           {/* Audio reader — floats above the page, reads only book text */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-30 flex justify-center">
+          <div className="reader-mobile-chrome pointer-events-none absolute inset-x-0 bottom-3 z-30 flex justify-center">
             <div className="pointer-events-auto">
               <SpeechBar
                 speech={speech}
@@ -1284,7 +1277,7 @@ export function PhysicalBookReader({
         {/* Bottom bar: Previous / X of N / Next */}
         <div
           className={[
-            'sticky bottom-0 z-10 flex items-center justify-between gap-2 border-t px-3 py-2.5 backdrop-blur sm:px-4 pb-[calc(10px+env(safe-area-inset-bottom))]',
+            'reader-mobile-chrome sticky bottom-0 z-10 flex items-center justify-between gap-2 border-t px-3 py-2.5 backdrop-blur sm:px-4 pb-[calc(10px+env(safe-area-inset-bottom))]',
             t.border,
             'bg-inherit',
           ].join(' ')}
@@ -1330,6 +1323,20 @@ export default function BookReader() {
   const { isAuthenticated } = useAuth()
   const isStandaloneSample = !bookId || bookId === 'sample'
   const [focusMode, setFocusMode] = useState(false)
+
+  useEffect(() => {
+    if (!focusMode) return undefined
+    const previousBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setFocusMode(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = previousBodyOverflow
+    }
+  }, [focusMode])
 
   const booksQuery = useBooksQuery()
   const allBooks = booksQuery.data || []
@@ -1404,15 +1411,17 @@ export default function BookReader() {
 
   // Standalone sample book preview (/reader or /books/sample)
   if (isStandaloneSample) {
-    return (
+    const sampleReader = (
       <PhysicalBookReader
         book={SAMPLE_BOOK}
-        focusMode
+        focusMode={focusMode}
+        onToggleFocusMode={() => setFocusMode((current) => !current)}
         backTo={isAuthenticated ? '/books' : null}
         backLabel="Back to Library"
         headerActions={<PageActions />}
       />
     )
+    return <AppShell><main className="max-w-7xl mx-auto pb-4">{sampleReader}</main></AppShell>
   }
 
   if (booksQuery.isLoading && !book) {
@@ -1485,23 +1494,24 @@ export default function BookReader() {
         />
       ) : book.pdf ? (
         <>
-          <div className="flex w-full flex-wrap items-center justify-between gap-2 pb-2">
+          <div className={`flex w-full flex-wrap items-center justify-between gap-2 pb-2${focusMode ? ' hidden' : ''}`}>
             <Link className="btn ghost sm shrink-0" to="/books">
               &larr; Library
             </Link>
             <div className="flex items-center gap-2">
               <span className="text-sm text-[var(--muted)]">{book.title}</span>
+              <button className="btn ghost sm" type="button" onClick={() => setFocusMode(true)}>Focus Mode</button>
               {completionControl}
             </div>
           </div>
-          <div className="w-full">
-            <PdfImageReader
-              fileEndpoint={`/books/${bookId}/file`}
-              initialPage={Math.max(1, Number(saved.page) || 1)}
-              onPageChange={handleRemotePageChange}
-              title={book.title}
-            />
-          </div>
+          <PdfImageReader
+            fileEndpoint={`/books/${bookId}/file`}
+            initialPage={Math.max(1, Number(saved.page) || 1)}
+            onPageChange={handleRemotePageChange}
+            title={book.title}
+            focusMode={focusMode}
+            onToggleFocusMode={() => setFocusMode((current) => !current)}
+          />
         </>
       ) : (
         <PhysicalBookReader
@@ -1524,10 +1534,6 @@ export default function BookReader() {
       )}
     </>
   )
-
-  if (focusMode) {
-    return readerNode
-  }
 
   return (
     <AppShell>

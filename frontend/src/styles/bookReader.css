@@ -267,8 +267,8 @@
 /* Minimal floating exit control shown only in focus mode */
 .focus-exit {
   position: absolute;
-  top: 10px;
-  right: 12px;
+  top: max(8px, env(safe-area-inset-top, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
   z-index: 40;
   padding: 6px 14px;
   border-radius: 999px;
@@ -284,6 +284,33 @@
 
 .focus-exit:hover {
   background: var(--soft, rgba(0, 0, 0, 0.06));
+}
+
+/* On phones, focus mode gives the page the whole safe viewport and keeps only
+   the floating exit control visible. Page turns remain available by swiping. */
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .reader-focus-mobile {
+    gap: 0 !important;
+    padding-top: env(safe-area-inset-top, 0px) !important;
+    padding-right: env(safe-area-inset-right, 0px) !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+    padding-left: env(safe-area-inset-left, 0px) !important;
+  }
+
+  .reader-focus-mobile .reader-mobile-chrome,
+  .reader-focus-mobile .highlight-btn {
+    display: none !important;
+  }
+
+  .reader-focus-mobile .reader-focus-mobile-content {
+    align-items: center !important;
+    padding: 0 !important;
+  }
+
+  .reader-focus-mobile .reader-focus-mobile-page {
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+    max-width: 100% !important;
+  }
 }
 
 /* Inline scripture citations ("John 3:16") styled like study-Bible refs */

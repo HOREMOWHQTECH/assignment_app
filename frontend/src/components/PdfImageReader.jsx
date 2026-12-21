@@ -20,7 +20,14 @@ function clamp(n, min, max) {
  * anchor. Only the currently rendered page image exists in the DOM, and
  * right-click / drag / save shortcuts are blocked on the reader surface.
  */
-export default function PdfImageReader({ fileEndpoint, initialPage = 1, onPageChange, title = 'Document' }) {
+export default function PdfImageReader({
+  fileEndpoint,
+  initialPage = 1,
+  onPageChange,
+  title = 'Document',
+  focusMode = false,
+  onToggleFocusMode,
+}) {
   const wrapRef = useRef(null)
   const docRef = useRef(null)
   const renderTaskRef = useRef(null)
@@ -58,12 +65,12 @@ export default function PdfImageReader({ fileEndpoint, initialPage = 1, onPageCh
   useEffect(() => {
     const el = wrapRef.current
     if (!el || typeof ResizeObserver === 'undefined') return undefined
-    const measure = () => setContainerWidth(Math.max(280, el.clientWidth - 24))
+    const measure = () => setContainerWidth(Math.max(280, el.clientWidth - (focusMode ? 0 : 24)))
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [status])
+  }, [focusMode, status])
 
   // Load the protected PDF into memory (no downloadable URL is created).
   useEffect(() => {
@@ -228,25 +235,35 @@ export default function PdfImageReader({ fileEndpoint, initialPage = 1, onPageCh
 
   return (
     <section
-      className="pdf-image-reader"
+      className={`pdf-image-reader${focusMode ? ' reader-focus-mobile' : ''}`}
       onContextMenu={blockSave}
       onDragStart={blockSave}
       onCopy={blockSave}
       onKeyDownCapture={onKeyDownCapture}
       aria-label={`Reading ${title}`}
       style={{
-        border: '1px solid var(--line)',
-        borderRadius: 18,
+        position: focusMode ? 'fixed' : 'relative',
+        inset: focusMode ? 0 : undefined,
+        zIndex: focusMode ? 100 : undefined,
+        height: focusMode ? '100dvh' : undefined,
+        border: focusMode ? 0 : '1px solid var(--line)',
+        borderRadius: focusMode ? 0 : 18,
         overflow: 'hidden',
         background: '#ece8df',
-        minHeight: 'calc(100dvh - 90px)',
+        minHeight: focusMode ? 0 : 'calc(100dvh - 90px)',
         display: 'flex',
         flexDirection: 'column',
         userSelect: 'none',
         WebkitUserSelect: 'none',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '10px 12px', borderBottom: '1px solid var(--line)', background: 'rgba(248,245,239,0.97)', position: 'sticky', top: 0, zIndex: 2, flexWrap: 'wrap' }}>
+      {focusMode && onToggleFocusMode && (
+        <button type="button" onClick={onToggleFocusMode} className="focus-exit" aria-label="Exit focus mode" aria-keyshortcuts="Escape" title="Exit focus mode (Esc)">
+          Exit Focus
+        </button>
+      )}
+
+      <div className="reader-mobile-chrome" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: focusMode ? 'max(52px, calc(10px + env(safe-area-inset-top))) 12px 10px' : '10px 12px', borderBottom: '1px solid var(--line)', background: 'rgba(248,245,239,0.97)', position: 'sticky', top: 0, zIndex: 2, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <button className="btn ghost sm" type="button" onClick={() => goTo(page - 1)} disabled={page <= 1 || status !== 'ready'}>Prev</button>
           <span className="sub" style={{ margin: 0, minWidth: 90, textAlign: 'center' }}>
@@ -263,15 +280,17 @@ export default function PdfImageReader({ fileEndpoint, initialPage = 1, onPageCh
 
       <div
         ref={wrapRef}
+        className={focusMode ? 'reader-focus-mobile-content' : undefined}
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
-        style={{ flex: 1, overflow: 'auto', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: 12, touchAction: 'pan-y', background: '#d9d3c3' }}
+        style={{ flex: 1, overflow: 'auto', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: focusMode ? 0 : 12, touchAction: 'pan-y', background: '#d9d3c3' }}
       >
         {status === 'loading' && <p className="sub" style={{ padding: 32 }}>Opening {title}…</p>}
         {status === 'error' && <p className="form-error" style={{ padding: 24 }}>{error || 'Could not open this document.'}</p>}
         {status === 'ready' && !imageUrl && <p className="sub" style={{ padding: 32 }}>Rendering page…</p>}
         {imageUrl && (
           <img
+            className={focusMode ? 'reader-focus-mobile-page' : undefined}
             src={imageUrl}
             alt={`${title} — page ${page}`}
             draggable={false}
@@ -285,7 +304,7 @@ export default function PdfImageReader({ fileEndpoint, initialPage = 1, onPageCh
               width: 'auto',
               height: 'auto',
               maxWidth: '100%',
-              maxHeight: zoom == null ? 'calc(100dvh - 210px)' : 'none',
+              maxHeight: zoom == null ? `calc(100dvh - ${focusMode ? '225px' : '210px'})` : 'none',
               objectFit: 'contain',
               background: '#fff',
               boxShadow: '0 2px 18px rgba(0,0,0,0.18)',
@@ -296,7 +315,7 @@ export default function PdfImageReader({ fileEndpoint, initialPage = 1, onPageCh
         )}
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 14px calc(14px + env(safe-area-inset-bottom))', borderTop: '1px solid var(--line)', background: 'rgba(248,245,239,0.97)', position: 'sticky', bottom: 0, zIndex: 2 }}>
+      <div className="reader-mobile-chrome" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 14px calc(14px + env(safe-area-inset-bottom))', borderTop: '1px solid var(--line)', background: 'rgba(248,245,239,0.97)', position: 'sticky', bottom: 0, zIndex: 2 }}>
         <button className="btn out sm" type="button" onClick={() => goTo(page - 1)} disabled={page <= 1 || status !== 'ready'} style={{ minWidth: 110 }}>← Previous</button>
         <span className="sub" style={{ margin: 0, fontSize: 12 }}>{totalPages ? `${page} / ${totalPages}` : page}</span>
         <button className="btn pri sm" type="button" onClick={() => goTo(page + 1)} disabled={status !== 'ready' || (totalPages > 0 && page >= totalPages)} style={{ minWidth: 110 }}>Next →</button>
