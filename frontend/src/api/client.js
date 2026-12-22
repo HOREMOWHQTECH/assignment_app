@@ -85,7 +85,7 @@ export async function apiBlob(path, { signal } = {}) {
 
 // Protected PDFs are read in memory and validated before they reach the viewer.
 // This keeps them inside the app instead of opening a direct download link.
-export async function apiPdf(path, { signal } = {}) {
+export async function apiPdf(path, { signal, onProgress } = {}) {
   const token = getToken()
   const response = await fetch(`${API_BASE_URL}${path}`, {
     signal,
@@ -97,7 +97,33 @@ export async function apiPdf(path, { signal } = {}) {
     throw new ApiError(data?.message || `Could not open PDF (${response.status})`, response.status, data)
   }
 
-  const buffer = await response.arrayBuffer()
+  let buffer
+  if (response.body?.getReader) {
+    // Streamed read so the reader can show real download progress and a
+    // stalled transfer is detectable instead of spinning forever.
+    const total = Number(response.headers.get('content-length')) || 0
+    const reader = response.body.getReader()
+    const chunks = []
+    let received = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      chunks.push(value)
+      received += value.byteLength
+      if (total > 0) onProgress?.(Math.min(1, received / total))
+    }
+    onProgress?.(1)
+    buffer = new Uint8Array(received)
+    let offset = 0
+    for (const chunk of chunks) {
+      buffer.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    buffer = buffer.buffer
+  } else {
+    buffer = await response.arrayBuffer()
+  }
+
   if (buffer.byteLength < 5) {
     throw new ApiError('The uploaded PDF is empty.', response.status)
   }

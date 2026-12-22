@@ -50,6 +50,8 @@ export default function PdfImageReader({
   const [zoom, setZoom] = useState(null) // null = fit width
   const [imageUrl, setImageUrl] = useState(null)
   const [rendering, setRendering] = useState(false)
+  const [downloadProgress, setDownloadProgress] = useState(0)
+  const [loadAttempt, setLoadAttempt] = useState(0)
 
   const onPageChangeRef = useRef(onPageChange)
   onPageChangeRef.current = onPageChange
@@ -88,9 +90,28 @@ export default function PdfImageReader({
     setPageSize(null)
     clearImage()
 
+    setDownloadProgress(0)
+    let lastProgressAt = Date.now()
+    // Watchdog: a stalled download (e.g. cold backend) must surface a
+    // retryable error instead of an endless "Opening…" spinner.
+    const watchdog = setInterval(() => {
+      if (!active) return
+      if (Date.now() - lastProgressAt > 90_000) {
+        controller.abort()
+        setError('The download stalled. Check your connection and try again.')
+        setStatus('error')
+      }
+    }, 5_000)
+
     ;(async () => {
       try {
-        const buffer = await apiPdf(fileEndpoint, { signal: controller.signal })
+        const buffer = await apiPdf(fileEndpoint, {
+          signal: controller.signal,
+          onProgress: (fraction) => {
+            lastProgressAt = Date.now()
+            if (active) setDownloadProgress(fraction)
+          },
+        })
         const data = buffer instanceof Uint8Array ? buffer.slice() : new Uint8Array(buffer.slice(0))
         const doc = await pdfjsLib.getDocument({ data }).promise
         if (!active) {
@@ -115,6 +136,7 @@ export default function PdfImageReader({
 
     return () => {
       active = false
+      clearInterval(watchdog)
       controller.abort()
       try { renderTaskRef.current?.cancel() } catch { /* already done */ }
       docRef.current?.destroy()
@@ -122,7 +144,7 @@ export default function PdfImageReader({
     }
     // initialPage is intentionally only applied on (re)load of a document.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fileEndpoint])
+  }, [fileEndpoint, loadAttempt])
 
   const fitScale = pageSize && containerWidth
     ? clamp(containerWidth / pageSize.width, 0.4, 3)
@@ -410,8 +432,17 @@ export default function PdfImageReader({
         onWheel={onWheel}
         style={{ flex: 1, overflow: 'auto', display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-start', padding: focusMode ? 0 : 12, touchAction: 'pan-x pan-y pinch-zoom', background: '#d9d3c3' }}
       >
-        {status === 'loading' && <p className="sub" style={{ padding: 32 }}>Opening {title}…</p>}
-        {status === 'error' && <p className="form-error" style={{ padding: 24 }}>{error || 'Could not open this document.'}</p>}
+        {status === 'loading' && (
+          <p className="sub" style={{ padding: 32 }}>
+            Opening {title}…{downloadProgress > 0 && downloadProgress < 1 ? ` downloading ${Math.round(downloadProgress * 100)}%` : ''}
+          </p>
+        )}
+        {status === 'error' && (
+          <div style={{ padding: 24 }}>
+            <p className="form-error" role="alert">{error || 'Could not open this document.'}</p>
+            <button className="btn pri sm" type="button" onClick={() => setLoadAttempt((n) => n + 1)}>Try again</button>
+          </div>
+        )}
         {status === 'ready' && !imageUrl && <p className="sub" style={{ padding: 32 }}>Rendering page…</p>}
         {imageUrl && (
           <img
