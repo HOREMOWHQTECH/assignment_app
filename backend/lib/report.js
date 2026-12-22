@@ -203,7 +203,7 @@ export async function computeReport(userId, filterKey = null) {
     return { key, label: LABELS[key], logged, target, p: pct(logged, target) }
   })
 
-  const prayerRole = user?.role === 'leader' || user?.role === 'admin' ? 'leaders' : 'members'
+  const prayerRole = ['leader', 'overseer', 'admin'].includes(user?.role) ? 'leaders' : 'members'
   const dailyPrayTarget = prayerTargets?.[prayerRole] || 0
   const prayTarget = dailyPrayTarget * DAYS
   const filteredSessions = sessions.filter(

@@ -1,4 +1,5 @@
-﻿import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+﻿import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, apiForm } from './client.js'
 
 function useConfig(key) {
@@ -17,6 +18,28 @@ function useConfig(key) {
     ...patch,
   })
   return { value: query.data || {}, set, loading: query.isLoading }
+}
+
+export function useAdminUsers() {
+  const queryClient = useQueryClient()
+  const [search, setSearch] = useState('')
+  const queryKey = ['admin', 'users', search]
+  const query = useQuery({
+    queryKey,
+    queryFn: async () => (await api(`/admin/users${search ? `?q=${encodeURIComponent(search)}` : ''}`)).users,
+  })
+  const roleMutation = useMutation({
+    mutationFn: ({ id, role }) => api(`/admin/users/${id}/role`, { method: 'PATCH', body: { role } }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin', 'users'] }),
+  })
+  return {
+    users: query.data || [],
+    loading: query.isLoading,
+    search,
+    setSearch,
+    setRole: (id, role) => roleMutation.mutateAsync({ id, role }),
+    savingRole: roleMutation.isPending,
+  }
 }
 
 export function useAdminBooks() {

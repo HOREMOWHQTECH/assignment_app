@@ -12,13 +12,14 @@ import { errorMessage } from '../api/client.js'
 const ROLES = [
   { value: 'member', label: 'Member', icon: 'users' },
   { value: 'leader', label: 'Leader', icon: 'shield' },
+  { value: 'overseer', label: 'Overseer', icon: 'check' },
 ]
 
 export default function Register() {
   const navigate = useNavigate()
   const { register, google } = useAuth()
   const [form, setForm] = useState({
-    name: '', email: '', password: '', country: '', state: '', chapter: '', zone: '', role: 'member',
+    name: '', email: '', password: '', gender: '', country: '', state: '', chapter: '', zone: '', role: 'member',
   })
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -38,8 +39,13 @@ export default function Register() {
     if (!form.name.trim()) return 'Please enter your full name.'
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) return 'Please enter a valid email address.'
     if (form.password.length < 6) return 'Password must be at least 6 characters.'
+    if (!form.gender) return 'Please select your gender.'
     if (!form.country) return 'Please select your country.'
     if (stateOptions.length && !form.state) return 'Please select your state.'
+    if (form.role === 'overseer') {
+      if (!form.country) return 'Overseers must select a country (your monitoring scope).'
+      if (!form.state) return 'Overseers must select a state / region (your monitoring scope).'
+    }
     if (!form.chapter.trim()) return 'Please enter your chapter.'
     if (!form.zone.trim()) return 'Please enter your zone.'
     return ''
@@ -129,6 +135,15 @@ export default function Register() {
         </div>
 
         <div className="field">
+          <label htmlFor="reg-gender">Gender <em>*</em></label>
+          <select id="reg-gender" value={form.gender} onChange={update('gender')} autoComplete="sex">
+            <option value="">Select gender</option>
+            <option value="female">Female</option>
+            <option value="male">Male</option>
+          </select>
+        </div>
+
+        <div className="field">
           <label htmlFor="reg-country">Country <em>*</em></label>
           <select id="reg-country" value={form.country} onChange={update('country')}>
             <option value="">Select country</option>
@@ -139,7 +154,7 @@ export default function Register() {
         </div>
 
         <div className="field">
-          <label htmlFor="reg-state">State / Region{stateOptions.length > 0 && <em> *</em>}</label>
+          <label htmlFor="reg-state">State / Region{(stateOptions.length > 0 || form.role === 'overseer') && <em> *</em>}</label>
           {stateOptions.length > 0 ? (
             <select id="reg-state" value={form.state} onChange={update('state')}>
               <option value="">Select state</option>
@@ -186,6 +201,12 @@ export default function Register() {
 
         <div className="field">
           <label>I am a</label>
+          {form.role === 'overseer' && (
+            <p className="sub" style={{ margin: '0 0 8px' }}>
+              Overseer access monitors members in your selected country and state / region.
+              It starts after an administrator approves your request.
+            </p>
+          )}
           <div className="role-toggle" role="radiogroup" aria-label="Role">
             {ROLES.map((r) => (
               <button

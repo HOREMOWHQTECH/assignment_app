@@ -827,16 +827,44 @@ export function PhysicalBookReader({
     window.getSelection()?.removeAllRanges()
   }, [])
 
+  // Pinch-to-zoom for the text reader: a two-finger pinch scales the font
+  // size (applied once, on release, so re-pagination runs a single time).
+  const pinchFontRef = useRef(null)
+
   const onTouchStart = (e) => {
+    if (e.touches?.length === 2) {
+      const [a, b] = e.touches
+      pinchFontRef.current = {
+        dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+        fontSize,
+      }
+      touchStartRef.current = null
+      return
+    }
     const touch = e.changedTouches?.[0]
     if (touch) touchStartRef.current = { x: touch.clientX, y: touch.clientY }
   }
 
+  const onTouchMove = (e) => {
+    if (e.touches?.length !== 2 || !pinchFontRef.current) return
+    const [a, b] = e.touches
+    pinchFontRef.current.ratio = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / Math.max(1, pinchFontRef.current.dist)
+  }
+
   const onTouchEnd = (e) => {
+    if (pinchFontRef.current) {
+      const { ratio, fontSize: startFont } = pinchFontRef.current
+      pinchFontRef.current = null
+      touchStartRef.current = null
+      if (ratio && Math.abs(ratio - 1) > 0.08) {
+        setFontSize(clampFontSize(Math.round(startFont * ratio)))
+      }
+      return
+    }
     const start = touchStartRef.current
     const touch = e.changedTouches?.[0]
     touchStartRef.current = null
-    if (!start || !touch) return
+    if (!start || !touch || (e.touches && e.touches.length > 0)) return
 
     // A text selection (long-press) wins over the swipe-to-turn gesture.
     if (readSelection(highlightMode)) {
@@ -1147,7 +1175,7 @@ export function PhysicalBookReader({
           <div className={`inline-flex items-center overflow-hidden rounded-xl border ${t.border}`} role="group" aria-label="Font size">
             <button
               type="button"
-              onClick={() => setFontSize((f) => clampFontSize(f - 1))}
+              onClick={() => setFontSize((f) => clampFontSize(f - 2))}
               disabled={fontSize <= MIN_FONT_SIZE}
               aria-label="Decrease font size"
               className={`px-2.5 py-1.5 text-xs font-semibold disabled:opacity-40 ${t.buttonHover} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current`}
@@ -1159,7 +1187,7 @@ export function PhysicalBookReader({
             </span>
             <button
               type="button"
-              onClick={() => setFontSize((f) => clampFontSize(f + 1))}
+              onClick={() => setFontSize((f) => clampFontSize(f + 2))}
               disabled={fontSize >= MAX_FONT_SIZE}
               aria-label="Increase font size"
               className={`px-2.5 py-1.5 text-xs font-semibold disabled:opacity-40 ${t.buttonHover} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current`}
@@ -1220,10 +1248,11 @@ export function PhysicalBookReader({
         <div
           ref={articleRef}
           className="relative min-h-0 flex-1 overflow-hidden"
-          style={{ perspective: '1600px' }}
+          style={{ perspective: '1600px', touchAction: 'pan-y pinch-zoom' }}
           onMouseUp={applySelection}
           onMouseDown={() => setHlPop(null)}
           onTouchStart={onTouchStart}
+          onTouchMove={onTouchMove}
           onTouchEnd={onTouchEnd}
         >
           {/* Column-width probe (mirrors the reading column for pagination) */}

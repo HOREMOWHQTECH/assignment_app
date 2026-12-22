@@ -17,7 +17,8 @@ import { asyncHandler, badRequest, forbidden, notFound } from '../lib/errors.js'
 import { getConfig, setConfig } from '../lib/config.js'
 import { deleteFile, uploadImage, uploadPdf } from '../lib/gridfs.js'
 import { serializeBibleBook, serializeBook, serializeCommentary } from '../lib/serialize.js'
-import { events, integer, requiredText } from '../lib/validation.js'
+import { events, integer, requiredText, sanitizeUser } from '../lib/validation.js'
+import { User } from '../schema/User.js'
 
 export const adminRouter = Router()
 adminRouter.use(protect, requireAdmin)
@@ -318,6 +319,48 @@ adminRouter.delete(
     if (!book.custom) throw forbidden('Built-in Bible books cannot be deleted')
     await BibleBook.deleteOne({ _id: book._id })
     res.json({ ok: true })
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// User management: list users and assign/remove roles (overseer included).
+// Registered before the generic /:key config routes below.
+// ---------------------------------------------------------------------------
+
+adminRouter.get(
+  '/users',
+  asyncHandler(async (req, res) => {
+    const filter = {}
+    if (req.query.role) filter.role = String(req.query.role)
+    if (req.query.requested === '1' || req.query.requested === 'true') filter.overseerRequested = true
+    if (req.query.q) {
+      const q = String(req.query.q).trim()
+      filter.$or = [
+        { name: { $regex: q, $options: 'i' } },
+        { email: { $regex: q, $options: 'i' } },
+        { chapter: { $regex: q, $options: 'i' } },
+      ]
+    }
+    const users = await User.find(filter).sort({ overseerRequested: -1, name: 1 }).limit(200).lean()
+    res.json({ users: users.map(sanitizeUser) })
+  }),
+)
+
+adminRouter.patch(
+  '/users/:id/role',
+  asyncHandler(async (req, res) => {
+    const user = await User.findById(req.params.id)
+    if (!user) throw notFound('User not found')
+    if (user.role === 'admin') throw badRequest('Admin accounts cannot be demoted here')
+    const role = String(req.body?.role || '')
+    if (!['member', 'leader', 'overseer'].includes(role)) throw badRequest('Invalid role')
+    if (role === 'overseer' && (!user.country || !user.state)) {
+      throw badRequest('An overseer needs a country and state/region (their monitoring scope)')
+    }
+    user.role = role
+    if (role === 'overseer') user.overseerRequested = false
+    await user.save()
+    res.json({ user: sanitizeUser(user) })
   }),
 )
 

@@ -127,7 +127,7 @@ export default function PrayerFasting() {
   const { data: report } = useReportSummary()
   const { user } = useAuth()
 
-  const roleKey = user?.role === 'leader' || user?.role === 'admin' ? 'leaders' : 'members'
+  const roleKey = ['leader', 'overseer', 'admin'].includes(user?.role) ? 'leaders' : 'members'
   const roleLabel = roleKey === 'leaders' ? 'leader' : 'member'
   const dailyTarget = Math.max(0, Number(targets[roleKey]) || 0)
   const yearlyTarget = dailyTarget * DAYS

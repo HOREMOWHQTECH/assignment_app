@@ -40,10 +40,21 @@ authRouter.post(
     const password = String(req.body.password || '')
     if (password.length < 6) throw badRequest('Password must be at least 6 characters')
 
-    const role = req.body.role || 'member'
-    if (!['member', 'leader'].includes(role)) throw badRequest('Invalid role')
+    const requestedRole = req.body.role || 'member'
+    if (!['member', 'leader', 'overseer'].includes(requestedRole)) throw badRequest('Invalid role')
 
     const gender = requiredGender(req.body.gender)
+
+    // Selecting "Overseer" at registration only records a request: the
+    // account starts as a member, country + state/region are required
+    // (they define the overseer's scope), and an admin must approve.
+    const overseerRequested = requestedRole === 'overseer'
+    const country = overseerRequested
+      ? requiredText(req.body.country, 'Country')
+      : optionalText(req.body.country, 100)
+    const state = overseerRequested
+      ? requiredText(req.body.state, 'State / region')
+      : optionalText(req.body.state, 100)
 
     if (await User.exists({ email })) throw conflict('An account with this email already exists')
 
@@ -51,11 +62,12 @@ authRouter.post(
       name,
       email,
       passwordHash: await bcrypt.hash(password, 10),
-      role,
+      role: overseerRequested ? 'member' : requestedRole,
+      overseerRequested,
       gender,
       event: gender === 'female' ? 'women' : '',
-      country: optionalText(req.body.country, 100),
-      state: optionalText(req.body.state, 100),
+      country,
+      state,
       chapter: requiredText(req.body.chapter, 'Chapter'),
       zone: requiredText(req.body.zone, 'Zone'),
     })
@@ -233,9 +245,13 @@ authRouter.patch(
     }
     if (req.body.role !== undefined) {
       if (user.role === 'admin') throw badRequest('Admin accounts cannot change their own role')
+      // Overseer is admin-managed only (approve/remove in Admin > Users);
+      // overseers cannot demote themselves or switch to/from the role here.
+      if (user.role === 'overseer') throw badRequest('Overseer role is managed by an administrator')
       const role = String(req.body.role)
       if (!['member', 'leader'].includes(role)) throw badRequest('Invalid role')
       patch.role = role
+      if (role !== 'member') patch.overseerRequested = false
     }
     if (req.body.email !== undefined) {
       const email = normalizeEmail(req.body.email)

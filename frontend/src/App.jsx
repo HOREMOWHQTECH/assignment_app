@@ -13,6 +13,7 @@ import Challenges from './pages/Challenges.jsx'
 import Reports from './pages/Reports.jsx'
 import Settings from './pages/Settings.jsx'
 import Admin from './pages/Admin.jsx'
+import Overseer from './pages/Overseer.jsx'
 import Login from './pages/Login.jsx'
 import Register from './pages/Register.jsx'
 import ForgotPassword from './pages/ForgotPassword.jsx'
@@ -63,12 +64,13 @@ function GuestOnly({ children }) {
   return children
 }
 
-function RequireAuth({ children, adminOnly = false }) {
+function RequireAuth({ children, adminOnly = false, overseerOnly = false }) {
   const { isAuthenticated, loading, user } = useAuth()
   if (loading) return <Loading />
   if (!isAuthenticated) return <Navigate to="/login" replace />
   if (!isProfileComplete(user)) return <Navigate to="/complete-profile" replace />
   if (adminOnly && user?.role !== 'admin') return <Navigate to="/" replace />
+  if (overseerOnly && user?.role !== 'overseer' && user?.role !== 'admin') return <Navigate to="/" replace />
   return children
 }
 
@@ -103,6 +105,7 @@ export default function App() {
       <Route path="/reports" element={<RequireAuth><Reports /></RequireAuth>} />
       <Route path="/settings" element={<RequireAuth><Settings /></RequireAuth>} />
       <Route path="/admin" element={<RequireAuth adminOnly><Admin /></RequireAuth>} />
+      <Route path="/overseer" element={<RequireAuth overseerOnly><Overseer /></RequireAuth>} />
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

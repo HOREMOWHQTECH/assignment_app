@@ -8,7 +8,10 @@ const userSchema = new Schema(
     // Google-created accounts start without a password the user can type.
     passwordSet: { type: Boolean, default: true },
     googleId: { type: String, unique: true, sparse: true },
-    role: { type: String, enum: ['member', 'leader', 'admin'], default: 'member' },
+    role: { type: String, enum: ['member', 'leader', 'overseer', 'admin'], default: 'member' },
+    // Set when a registrant selects "Overseer" but an admin has not yet
+    // approved the role. While true the account behaves as a plain member.
+    overseerRequested: { type: Boolean, default: false },
     gender: { type: String, enum: ['female', 'male', ''], default: '' },
     country: { type: String, default: '' },
     state: { type: String, default: '' },

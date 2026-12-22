@@ -3,7 +3,7 @@ import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
 import DeleteButton from '../components/DeleteButton.jsx'
 import { AUDIENCES } from '../data/messages.js'
-import { useAdminBooks, useAdminBibleBooks, useBenchmarks, useSoulTargets, usePrayerTargets, useFastingTargets, useEventTargets } from '../api/admin.js'
+import { useAdminBooks, useAdminBibleBooks, useBenchmarks, useSoulTargets, usePrayerTargets, useFastingTargets, useEventTargets, useAdminUsers } from '../api/admin.js'
 import { useAdminCommentaries } from '../api/commentaries.js'
 import { useAppSettings } from '../api/settings.js'
 import { useAllBooks } from '../api/books.js'
@@ -46,6 +46,18 @@ export default function Admin() {
   const { targets: fastingTargets, setTarget: setFastingTarget } = useFastingTargets()
   const { targets: eventTargets, setEventTarget } = useEventTargets()
   const { settings, setModule } = useAppSettings()
+  const { users: adminUsers, loading: usersLoading, search: userSearch, setSearch: setUserSearch, setRole: setUserRole } = useAdminUsers()
+
+  const changeUserRole = async (user, role) => {
+    try {
+      await setUserRole(user.id, role)
+      setMsg(role === 'overseer'
+        ? `${user.name} is now an overseer for ${user.country || ''} ${user.state || ''}.`.trim()
+        : `${user.name}'s role is now ${role}.`)
+    } catch (err) {
+      setMsg(errorMessage(err))
+    }
+  }
 
   const [bookForm, setBookForm] = useState({ title: '', author: '', audiences: ['general'], pdf: null, cover: null })
   const [bibleForm, setBibleForm] = useState({ name: '', chapters: 1 })
@@ -127,6 +139,50 @@ export default function Admin() {
         </div>
 
         {msg && <p className="form-error" style={{ color: 'var(--accent)' }}>{msg}</p>}
+
+        <Section title="Users & overseers" sub="Assign or remove the overseer role. Overseers monitor members in their own country + state/region. Requests appear here until approved.">
+          <form className="msg-form" onSubmit={(e) => e.preventDefault()}>
+            <input type="text" placeholder="Search name, email or chapter…" value={userSearch} onChange={(e) => setUserSearch(e.target.value)} aria-label="Search users" />
+          </form>
+          {usersLoading ? (
+            <p className="sub">Loading users…</p>
+          ) : adminUsers.length === 0 ? (
+            <p className="sub">No users found.</p>
+          ) : (
+            <div className="admin-list">
+              {adminUsers.map((u) => (
+                <div key={u.id} className="admin-row" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                  <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+                    <strong>{u.name}</strong>
+                    <div className="sub" style={{ margin: 0 }}>
+                      {u.email} · {u.role}
+                      {u.overseerRequested && <span className="book-tag women" style={{ marginLeft: 8 }}>Overseer requested</span>}
+                      <br />
+                      {[u.country, u.state, u.chapter, u.zone].filter(Boolean).join(' · ')}
+                    </div>
+                  </div>
+                  {u.role !== 'admin' && (
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {u.overseerRequested && u.role !== 'overseer' && (
+                        <button className="btn pri sm" type="button" onClick={() => changeUserRole(u, 'overseer')}>Approve overseer</button>
+                      )}
+                      {u.role === 'overseer' ? (
+                        <button className="btn out sm" type="button" onClick={() => changeUserRole(u, 'member')}>Remove overseer</button>
+                      ) : (
+                        !u.overseerRequested && (
+                          <button className="btn ghost sm" type="button" onClick={() => changeUserRole(u, 'overseer')}>Make overseer</button>
+                        )
+                      )}
+                      {u.role !== 'member' && u.role !== 'overseer' && (
+                        <button className="btn ghost sm" type="button" onClick={() => changeUserRole(u, 'member')}>Make member</button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </Section>
 
         <Section title="App modules" sub="Enable or disable entire sections of the app. Disabled modules are hidden from the sidebar.">
           <div className="admin-list">

@@ -2,6 +2,7 @@ import { NavLink } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import Icon from './Icon.jsx'
 import { useAppSettings } from '../api/settings.js'
+import { useAuth } from '../auth/AuthContext.jsx'
 
 const LINKS = [
   { to: '/', icon: 'grid', label: 'Dashboard', end: true },
@@ -13,11 +14,16 @@ const LINKS = [
   { to: '/prayer-fasting', icon: 'clock', label: 'Prayer & Fasting', module: 'prayer' },
   { to: '/challenges', icon: 'star', label: 'Challenges', module: 'challenges' },
   { to: '/reports', icon: 'file', label: 'Official Report', module: 'reports' },
+  { to: '/overseer', icon: 'users', label: 'Overseer Monitoring', overseerOnly: true },
 ]
 
 export default function Sidebar({ collapsed, onToggle }) {
   const { settings } = useAppSettings()
-  const links = LINKS.filter((l) => !l.module || settings.modules?.[l.module] !== false)
+  const { user } = useAuth()
+  const links = LINKS.filter((l) => {
+    if (l.overseerOnly && user?.role !== 'overseer' && user?.role !== 'admin') return false
+    return !l.module || settings.modules?.[l.module] !== false
+  })
   return (
     <motion.aside
       className="side"

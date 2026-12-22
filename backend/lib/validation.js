@@ -41,6 +41,7 @@ export function sanitizeUser(user) {
     name: user.name,
     email: user.email,
     role: user.role,
+    overseerRequested: Boolean(user.overseerRequested),
     gender: user.gender || '',
     hasPassword: user.passwordSet !== false,
     country: user.country || '',

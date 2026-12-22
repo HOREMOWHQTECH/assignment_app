@@ -286,18 +286,56 @@ export default function PdfImageReader({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [goTo, page])
 
+  // Pinch-to-zoom (mobile + trackpad ctrl-wheel): two-finger distance
+  // drives the same zoom state as the +/− buttons. A pinch must never be
+  // misread as a swipe page-turn when the fingers lift.
+  const pinchRef = useRef(null)
+  const pinchAnimRef = useRef(null)
+  const pinchSuppressRef = useRef(false)
+
+  const touchDist = (touches) => {
+    const a = touches[0]
+    const b = touches[1]
+    return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+  }
+
   const onTouchStart = (e) => {
+    if (e.touches?.length === 2) {
+      pinchRef.current = { dist: touchDist(e.touches), zoom: effectiveScale }
+      pinchSuppressRef.current = true
+      touchRef.current = null
+      return
+    }
     const t = e.changedTouches?.[0]
     if (t) touchRef.current = { x: t.clientX, y: t.clientY }
   }
+
+  const onTouchMove = (e) => {
+    if (e.touches?.length !== 2 || !pinchRef.current) return
+    const ratio = touchDist(e.touches) / Math.max(1, pinchRef.current.dist)
+    const nextZoom = clamp(Number((pinchRef.current.zoom * ratio).toFixed(2)), 0.5, 4)
+    if (pinchAnimRef.current) cancelAnimationFrame(pinchAnimRef.current)
+    pinchAnimRef.current = requestAnimationFrame(() => setZoom(nextZoom))
+  }
+
   const onTouchEnd = (e) => {
+    if (pinchRef.current) {
+      pinchRef.current = null
+      touchRef.current = null
+      // Suppress the swipe that some browsers synthesize on finger lift.
+      setTimeout(() => { pinchSuppressRef.current = false }, 350)
+      return
+    }
+    if (pinchSuppressRef.current) return
     const start = touchRef.current
     touchRef.current = null
     const t = e.changedTouches?.[0]
-    if (!start || !t) return
+    if (!start || !t || e.touches?.length > 0) return
     const dx = t.clientX - start.x
     const dy = t.clientY - start.y
     if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy)) return
+    // At zoom > fit, horizontal swipes pan the page instead of turning.
+    if (zoom != null && effectiveScale > fitScale * 1.05 && dx < 0) return
     goTo(dx < 0 ? page + 1 : page - 1)
   }
 
@@ -309,6 +347,14 @@ export default function PdfImageReader({
   }
 
   const zoomBy = (delta) => setZoom((current) => clamp(Number(((current ?? fitScale) + delta).toFixed(2)), 0.5, 4))
+
+  // Desktop/trackpad pinch arrives as ctrl+wheel.
+  const onWheel = (e) => {
+    if (!e.ctrlKey || status !== 'ready') return
+    zoomBy(e.deltaY < 0 ? 0.2 : -0.2)
+  }
+
+  const displayWidth = pageSize ? Math.round(pageSize.width * effectiveScale) : undefined
 
   return (
     <section
@@ -349,9 +395,9 @@ export default function PdfImageReader({
           <button className="btn ghost sm" type="button" onClick={() => goTo(page + 1)} disabled={status !== 'ready' || (totalPages > 0 && page >= totalPages)}>Next</button>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button className="btn ghost sm" type="button" onClick={() => zoomBy(-0.15)} disabled={status !== 'ready'} aria-label="Zoom out">−</button>
+          <button className="btn ghost sm" type="button" onClick={() => zoomBy(-0.25)} disabled={status !== 'ready'} aria-label="Zoom out">−</button>
           <button className="btn ghost sm" type="button" onClick={() => setZoom(null)} disabled={status !== 'ready'}>Fit</button>
-          <button className="btn ghost sm" type="button" onClick={() => zoomBy(0.15)} disabled={status !== 'ready'} aria-label="Zoom in">+</button>
+          <button className="btn ghost sm" type="button" onClick={() => zoomBy(0.25)} disabled={status !== 'ready'} aria-label="Zoom in">+</button>
         </div>
       </div>
 
@@ -359,8 +405,10 @@ export default function PdfImageReader({
         ref={wrapRef}
         className={focusMode ? 'reader-focus-mobile-content' : undefined}
         onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
-        style={{ flex: 1, overflow: 'auto', display: 'flex', justifyContent: 'center', alignItems: 'flex-start', padding: focusMode ? 0 : 12, touchAction: 'pan-y', background: '#d9d3c3' }}
+        onWheel={onWheel}
+        style={{ flex: 1, overflow: 'auto', display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-start', padding: focusMode ? 0 : 12, touchAction: 'pan-x pan-y pinch-zoom', background: '#d9d3c3' }}
       >
         {status === 'loading' && <p className="sub" style={{ padding: 32 }}>Opening {title}…</p>}
         {status === 'error' && <p className="form-error" style={{ padding: 24 }}>{error || 'Could not open this document.'}</p>}
@@ -374,13 +422,14 @@ export default function PdfImageReader({
             onContextMenu={blockSave}
             onDragStart={blockSave}
             style={{
-              // Show the page exactly as authored: full sheet at its natural
-              // aspect ratio, scaled only to fit the reader viewport (never
-              // re-flowed into a text column).
+              // Fit mode: page as authored, scaled to the viewport.
+              // Zoomed: explicit pixel width (pageSize × scale) so the
+              // container scrolls/pans instead of shrinking it back.
               display: 'block',
-              width: 'auto',
+              marginInline: 'auto',
+              width: zoom == null ? 'auto' : `${displayWidth}px`,
               height: 'auto',
-              maxWidth: '100%',
+              maxWidth: zoom == null ? '100%' : 'none',
               maxHeight: zoom == null ? `calc(100dvh - ${focusMode ? '225px' : '210px'})` : 'none',
               objectFit: 'contain',
               background: '#fff',
