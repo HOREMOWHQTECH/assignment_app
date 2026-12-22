@@ -48,6 +48,37 @@ export default function Admin() {
   const { settings, setModule } = useAppSettings()
   const { users: adminUsers, loading: usersLoading, search: userSearch, setSearch: setUserSearch, setRole: setUserRole } = useAdminUsers()
 
+  // Mobile parity: 50 MB client-side upload guard + file readout.
+  const MAX_UPLOAD_MB = 50
+  const fmtFileSize = (file) => {
+    if (!file) return ''
+    const mb = file.size / (1024 * 1024)
+    return `${file.name} (${mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`})`
+  }
+  const pickFile = (file) => {
+    if (file && file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      setMsg(`“${file.name}” is larger than ${MAX_UPLOAD_MB} MB and cannot be uploaded.`)
+      return null
+    }
+    return file || null
+  }
+
+  // Mobile parity: conference targets need a valid date window before saving.
+  const saveEventTarget = (key, label, patch) => {
+    const cfg = { ...(eventTargets[key] || {}), ...patch }
+    const hasTarget = (Number(cfg.leaders) || 0) > 0 || (Number(cfg.members) || 0) > 0
+    if (hasTarget && (!cfg.startDate || !cfg.endDate)) {
+      setMsg(`${label}: set both the start and end dates when a conference target is above 0.`)
+      return
+    }
+    if (cfg.startDate && cfg.endDate && cfg.endDate < cfg.startDate) {
+      setMsg(`${label}: the end date must be on or after the start date.`)
+      return
+    }
+    setMsg('')
+    setEventTarget(key, patch).catch((err) => setMsg(errorMessage(err)))
+  }
+
   const changeUserRole = async (user, role) => {
     try {
       await setUserRole(user.id, role)
@@ -134,6 +165,7 @@ export default function Admin() {
           <div className="bs-stats">
             <span className="bs-stat"><Icon name="book" />{allBooks.length} books</span>
             <span className="bs-stat"><Icon name="check" />{bibleBooks.length} bible books</span>
+            <span className="bs-stat"><Icon name="book" />{commentaries.length} commentaries</span>
             <span className="bs-stat"><Icon name="play" />{entries.length} messages</span>
           </div>
         </div>
@@ -209,9 +241,15 @@ export default function Admin() {
           <form className="msg-form" onSubmit={submitBook}>
             <input type="text" placeholder="Book title" value={bookForm.title} onChange={(e) => setBookForm((f) => ({ ...f, title: e.target.value }))} />
             <input type="text" placeholder="Author" value={bookForm.author} onChange={(e) => setBookForm((f) => ({ ...f, author: e.target.value }))} />
-            <input ref={pdfInputRef} type="file" accept="application/pdf,.pdf" required onChange={(e) => setBookForm((f) => ({ ...f, pdf: e.target.files?.[0] || null }))} style={{ fontSize: 13 }} />
-            <input ref={coverInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif" onChange={(e) => setBookForm((f) => ({ ...f, cover: e.target.files?.[0] || null }))} title="Optional cover image" style={{ fontSize: 13 }} />
+            <input ref={pdfInputRef} type="file" accept="application/pdf,.pdf" required onChange={(e) => setBookForm((f) => ({ ...f, pdf: pickFile(e.target.files?.[0] || null) }))} style={{ fontSize: 13 }} />
+            <input ref={coverInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif" onChange={(e) => setBookForm((f) => ({ ...f, cover: pickFile(e.target.files?.[0] || null) }))} title="Optional cover image" style={{ fontSize: 13 }} />
             <button className="btn pri" type="submit" disabled={!bookForm.pdf}><Icon name="plus" /> Add book</button>
+            {(bookForm.pdf || bookForm.cover) && (
+              <span className="sub" style={{ margin: 0 }}>
+                {bookForm.pdf && <>{fmtFileSize(bookForm.pdf)} </>
+                }{bookForm.cover && <>· cover: {fmtFileSize(bookForm.cover)}</>} · maximum {MAX_UPLOAD_MB} MB
+              </span>
+            )}
           </form>
           <div className="tag-picker">
             <span className="tag-picker-label">Audiences:</span>
@@ -235,8 +273,11 @@ export default function Admin() {
           <form className="msg-form" onSubmit={submitCommentary}>
             <input type="text" placeholder="Commentary title (e.g. Dake's Annotated Reference Bible)" value={commentaryForm.title} onChange={(e) => setCommentaryForm((f) => ({ ...f, title: e.target.value }))} />
             <input type="text" placeholder="Author" value={commentaryForm.author} onChange={(e) => setCommentaryForm((f) => ({ ...f, author: e.target.value }))} />
-            <input ref={commentaryInputRef} type="file" accept="application/pdf,.pdf" required onChange={(e) => setCommentaryForm((f) => ({ ...f, pdf: e.target.files?.[0] || null }))} style={{ fontSize: 13 }} />
+            <input ref={commentaryInputRef} type="file" accept="application/pdf,.pdf" required onChange={(e) => setCommentaryForm((f) => ({ ...f, pdf: pickFile(e.target.files?.[0] || null) }))} style={{ fontSize: 13 }} />
             <button className="btn pri" type="submit" disabled={!commentaryForm.pdf}><Icon name="plus" /> Add commentary</button>
+            {commentaryForm.pdf && (
+              <span className="sub" style={{ margin: 0 }}>{fmtFileSize(commentaryForm.pdf)} · maximum {MAX_UPLOAD_MB} MB</span>
+            )}
           </form>
           {commentaries.length > 0 && (
             <div className="admin-list">
@@ -310,7 +351,7 @@ export default function Admin() {
           </div>
         </Section>
 
-        <Section title="Conference prayer goals" sub="Set a prayer-hour goal and date window for each conference. Progress is tracked per user role (leader/member).">
+        <Section title="Conference prayer goals" sub="Set a prayer-minute goal and date window for each conference. Progress is tracked per user role (leader/member).">
           <div className="admin-list">
             {AUDIENCES.map((a) => {
               const cfg = eventTargets[a.key] || {}
@@ -318,20 +359,20 @@ export default function Admin() {
                 <div key={a.key} className="admin-row" style={{ alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
                   <div style={{ minWidth: 110 }}><strong>{a.label}</strong></div>
                   <label style={{ display: 'grid', gap: 4, fontSize: 12, color: 'var(--muted)' }}>
-                    Leaders (hours)
-                    <input className="bench-input" type="number" min="0" value={cfg.leaders || 0} onChange={(e) => setEventTarget(a.key, { leaders: Math.max(0, parseInt(e.target.value, 10) || 0) })} />
+                    Leaders (minutes)
+                    <input className="bench-input" type="number" min="0" value={cfg.leaders || 0} onChange={(e) => saveEventTarget(a.key, a.label, { leaders: Math.max(0, parseInt(e.target.value, 10) || 0) })} />
                   </label>
                   <label style={{ display: 'grid', gap: 4, fontSize: 12, color: 'var(--muted)' }}>
-                    Members (hours)
-                    <input className="bench-input" type="number" min="0" value={cfg.members || 0} onChange={(e) => setEventTarget(a.key, { members: Math.max(0, parseInt(e.target.value, 10) || 0) })} />
+                    Members (minutes)
+                    <input className="bench-input" type="number" min="0" value={cfg.members || 0} onChange={(e) => saveEventTarget(a.key, a.label, { members: Math.max(0, parseInt(e.target.value, 10) || 0) })} />
                   </label>
                   <label style={{ display: 'grid', gap: 4, fontSize: 12, color: 'var(--muted)' }}>
                     Start date
-                    <input className="input" type="date" value={cfg.startDate || ''} onChange={(e) => setEventTarget(a.key, { startDate: e.target.value })} />
+                    <input className="input" type="date" value={cfg.startDate || ''} onChange={(e) => saveEventTarget(a.key, a.label, { startDate: e.target.value })} />
                   </label>
                   <label style={{ display: 'grid', gap: 4, fontSize: 12, color: 'var(--muted)' }}>
                     End date
-                    <input className="input" type="date" value={cfg.endDate || ''} onChange={(e) => setEventTarget(a.key, { endDate: e.target.value })} />
+                    <input className="input" type="date" value={cfg.endDate || ''} onChange={(e) => saveEventTarget(a.key, a.label, { endDate: e.target.value })} />
                   </label>
                 </div>
               )

@@ -288,12 +288,15 @@ adminRouter.post(
   asyncHandler(async (req, res) => {
     const name = requiredText(req.body.name, 'Book name')
     const known = BIBLE_BOOKS.find((book) => book.name.toLowerCase() === name.toLowerCase())
+    // Honour an explicit chapter count (web form); fall back to the
+    // canonical count for known books, then 1 (mobile sends name only).
+    const requestedChapters = req.body.chapters !== undefined ? integer(req.body.chapters, 'Chapters', { min: 1 }) : null
 
     const existing = await BibleBook.findOne({ name })
     if (existing) {
       if (existing.custom) throw badRequest('This Bible book already exists')
       existing.custom = true
-      existing.chapters = known?.chapters || existing.chapters || 1
+      existing.chapters = requestedChapters || known?.chapters || existing.chapters || 1
       existing.testament = known?.testament || existing.testament || 'custom'
       await existing.save()
       res.json({ book: serializeBibleBook(existing) })
@@ -303,7 +306,7 @@ adminRouter.post(
     const book = await BibleBook.create({
       id: `custom-${randomUUID()}`,
       name,
-      chapters: known?.chapters || 1,
+      chapters: requestedChapters || known?.chapters || 1,
       testament: known?.testament || 'custom',
       custom: true,
     })
