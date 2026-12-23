@@ -11,6 +11,10 @@ dist-ssr/
 .env.*
 !.env.example
 
+# Firebase service-account key (backend push sender) — never commit.
+# On Render, provide via FIREBASE_SERVICE_ACCOUNT_JSON env var instead.
+backend/secrets/
+
 # Logs
 logs/
 *.log

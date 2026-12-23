@@ -7,6 +7,7 @@ import { useAuth } from '../auth/AuthContext.jsx'
 import { api, errorMessage } from '../api/client.js'
 import { COUNTRIES, STATES } from '../data/locations.js'
 import { AUDIENCES } from '../data/messages.js'
+import { isWebPushSubscribed, subscribeWebPush, unsubscribeWebPush, webPushSupported } from '../lib/webPush.js'
 
 const THEMES = [
   { key: 'light', label: 'Light' },
@@ -33,6 +34,41 @@ export default function Settings() {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [msg, setMsg] = useState('')
+  const [pushOn, setPushOn] = useState(false)
+  const [pushMsg, setPushMsg] = useState('')
+  const [pushBusy, setPushBusy] = useState(false)
+  const supported = webPushSupported()
+
+  useEffect(() => {
+    if (!supported) return undefined
+    let active = true
+    isWebPushSubscribed()
+      .then((on) => { if (active) setPushOn(on) })
+      .catch(() => {})
+    return () => { active = false }
+  }, [supported])
+
+  const togglePush = async () => {
+    setPushMsg('')
+    setPushBusy(true)
+    try {
+      if (pushOn) {
+        await unsubscribeWebPush()
+        setPushOn(false)
+        setPushMsg('Web notifications turned off on this device.')
+      } else {
+        await subscribeWebPush()
+        setPushOn(true)
+        setPushMsg('Web notifications on — you will receive a test alert shortly.')
+        api('/push/test', { method: 'POST' }).catch(() => {})
+      }
+    } catch (err) {
+      setPushMsg(errorMessage(err))
+    } finally {
+      setPushBusy(false)
+    }
+  }
+
   const [passwordForm, setPasswordForm] = useState({ current: '', next: '', confirm: '' })
   const [pwSaving, setPwSaving] = useState(false)
   const [pwMsg, setPwMsg] = useState('')
@@ -274,6 +310,22 @@ export default function Settings() {
               <Icon name="check" /> {saving ? 'Saving…' : saved ? 'Saved' : 'Save changes'}
             </button>
           </form>
+        </Section>
+
+        <Section title="Notifications" sub="Get alerts in this browser (progress reminders, overseer updates). Mobile app notifications are managed in the app.">
+          {supported ? (
+            <>
+              <p className="sub" style={{ marginTop: 0 }}>
+                Current state on this device: <strong>{pushOn ? 'On' : 'Off'}</strong>
+              </p>
+              <button className="btn out" type="button" onClick={togglePush} disabled={pushBusy}>
+                {pushBusy ? 'Working…' : pushOn ? 'Turn off web notifications' : 'Turn on web notifications'}
+              </button>
+              {pushMsg && <p className="sub" role="status">{pushMsg}</p>}
+            </>
+          ) : (
+            <p className="sub" style={{ marginTop: 0 }}>Web notifications are not available in this browser or not configured yet.</p>
+          )}
         </Section>
 
         <Section title="Appearance" sub="Choose how the app looks on this device.">

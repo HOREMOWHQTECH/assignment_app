@@ -19,6 +19,7 @@ import { deleteFile, uploadImage, uploadPdf } from '../lib/gridfs.js'
 import { serializeBibleBook, serializeBook, serializeCommentary } from '../lib/serialize.js'
 import { events, integer, requiredText, sanitizeUser } from '../lib/validation.js'
 import { User } from '../schema/User.js'
+import { sendPushToUser } from '../lib/push.js'
 
 export const adminRouter = Router()
 adminRouter.use(protect, requireAdmin)
@@ -363,6 +364,13 @@ adminRouter.patch(
     user.role = role
     if (role === 'overseer') user.overseerRequested = false
     await user.save()
+    if (role === 'overseer') {
+      void sendPushToUser(user._id, {
+        title: 'Overseer access approved',
+        body: `You can now monitor members in ${user.country} · ${user.state}.`,
+        data: { type: 'overseer-approved', url: '/overseer' },
+      })
+    }
     res.json({ user: sanitizeUser(user) })
   }),
 )

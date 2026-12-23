@@ -17,6 +17,7 @@ import { BibleProgress } from '../schema/BibleProgress.js'
 import { Book } from '../schema/Book.js'
 import { BookProgress } from '../schema/BookProgress.js'
 import { OfflineSubmission } from '../schema/OfflineSubmission.js'
+import { sendPushToUser } from '../lib/push.js'
 
 export const overseerRouter = Router()
 
@@ -285,6 +286,12 @@ overseerRouter.post(
       scanName,
       note: String(req.body.note || '').trim().slice(0, 500),
       applied,
+    })
+
+    void sendPushToUser(member._id, {
+      title: 'Offline form recorded',
+      body: `Your ${month} assignment record was added by your overseer.`,
+      data: { type: 'offline-applied', month, url: '/reports' },
     })
 
     res.status(201).json({

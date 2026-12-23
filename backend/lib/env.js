@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import dotenv from 'dotenv'
 
 dotenv.config()
@@ -21,6 +24,17 @@ export const env = {
   passwordResetMinutes: number(process.env.PASSWORD_RESET_MINUTES, 30),
   maxUploadMb: number(process.env.MAX_UPLOAD_MB, 50),
   autoSeed: process.env.AUTO_SEED !== 'false',
+  // Push notifications
+  vapidPublicKey: process.env.VAPID_PUBLIC_KEY || '',
+  vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || '',
+  vapidSubject: process.env.VAPID_SUBJECT || 'mailto:hello@horemow.org',
+  // Full service-account JSON (Render env) or a local file path (gitignored).
+  firebaseServiceAccountJson: process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '',
+  firebaseServiceAccountPath: process.env.FIREBASE_SERVICE_ACCOUNT_PATH
+    || (() => {
+      const local = join(dirname(fileURLToPath(import.meta.url)), '..', 'secrets', 'firebase-admin-key.json')
+      return existsSync(local) ? local : ''
+    })(),
 }
 
 if (env.nodeEnv === 'production' && env.jwtSecret.startsWith('horemow-development')) {

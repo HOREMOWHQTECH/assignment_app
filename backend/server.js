@@ -12,6 +12,7 @@ import { PasswordResetToken } from './schema/PasswordResetToken.js'
 
 import { adminRouter } from './routes/admin.js'
 import { overseerRouter } from './routes/overseer.js'
+import { pushRouter } from './routes/push.js'
 import { authRouter } from './routes/auth.js'
 import { bibleRouter } from './routes/bible.js'
 import { booksRouter } from './routes/books.js'
@@ -61,6 +62,7 @@ app.use('/api/souls', soulsRouter)
 app.use('/api/prayer', prayerRouter)
 app.use('/api/admin', adminRouter)
 app.use('/api/overseer', overseerRouter)
+app.use('/api/push', pushRouter)
 app.use('/api/settings', settingsRouter)
 app.use('/api/voice', voiceRouter)
 app.use('/api/reports', reportsRouter)
