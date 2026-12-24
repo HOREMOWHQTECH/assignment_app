@@ -1,0 +1,533 @@
+{
+  "generatedFrom": "--extract-data",
+  "entries": [
+    {
+      "name": "Pastor Michael James",
+      "email": "michael.james@horemow.com",
+      "scope": "Project Overseer (Acting); Camp Overseer — Intl HQTRS, Abuja",
+      "country": "Nigeria",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Yakubu Kiwen",
+      "email": "yakubu.kiwen@horemow.com",
+      "scope": "Youth Overseer (Intl HQTRS, Abuja); Garki Zone (Abuja)",
+      "country": "Nigeria",
+      "state": "Abuja",
+      "zone": "Garki Zone"
+    },
+    {
+      "name": "Pastor Dauda Garba",
+      "email": "dauda.garba@horemow.com",
+      "scope": "Children Overseer (Intl HQTRS, Abuja); Kubwa Zone (Abuja)",
+      "country": "Nigeria",
+      "state": "Abuja",
+      "zone": "Kubwa Zone"
+    },
+    {
+      "name": "Pastor Emmanuel Bwacha",
+      "email": "emmanuel.bwacha@horemow.com",
+      "scope": "Nyanya Zone (Abuja)",
+      "country": "Nigeria",
+      "state": "Abuja",
+      "zone": "Nyanya Zone"
+    },
+    {
+      "name": "Pastor David Maiyaki",
+      "email": "david.maiyaki@horemow.com",
+      "scope": "Gwagwalada Zone (Abuja, Acting)",
+      "country": "Nigeria",
+      "state": "",
+      "zone": "Gwagwalada Zone"
+    },
+    {
+      "name": "Pastor Olajide Popoola",
+      "email": "olajide.popoola@horemow.com",
+      "scope": "Suleja Zone (Abuja, Acting)",
+      "country": "Nigeria",
+      "state": "",
+      "zone": "Suleja Zone"
+    },
+    {
+      "name": "Pastor Ezekiel Yerima",
+      "email": "ezekiel.yerima@horemow.com",
+      "scope": "Kaduna State",
+      "country": "Nigeria",
+      "state": "Kaduna",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Godday Benson Michael",
+      "email": "godday.michael@horemow.com",
+      "scope": "Kano / Jigawa / Katsina States (Acting)",
+      "country": "Nigeria",
+      "state": "Kano",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Patrick Ogbu",
+      "email": "patrick.ogbu@horemow.com",
+      "scope": "Kebbi / Zamfara / Sokoto States",
+      "country": "Nigeria",
+      "state": "Kebbi",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Rimamshong Apura",
+      "email": "rimamshong.apura@horemow.com",
+      "scope": "Taraba State",
+      "country": "Nigeria",
+      "state": "Taraba",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Benjamin Joseph Choji",
+      "email": "benjamin.choji@horemow.com",
+      "scope": "Gombe State (Acting)",
+      "country": "Nigeria",
+      "state": "Gombe",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Yilkes Zumunci Bitrus",
+      "email": "yilkes.bitrus@horemow.com",
+      "scope": "Bauchi State",
+      "country": "Nigeria",
+      "state": "Bauchi",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Luka Samson Malgwi",
+      "email": "luka.malgwi@horemow.com",
+      "scope": "Yobe / Borno States",
+      "country": "Nigeria",
+      "state": "Yobe",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Paul Andokari",
+      "email": "paul.andokari@horemow.com",
+      "scope": "Adamawa State",
+      "country": "Nigeria",
+      "state": "Adamawa",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Cheson Dauda",
+      "email": "cheson.dauda@horemow.com",
+      "scope": "Plateau State",
+      "country": "Nigeria",
+      "state": "Plateau",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Thomas Orseer",
+      "email": "thomas.orseer@horemow.com",
+      "scope": "Benue State (Acting)",
+      "country": "Nigeria",
+      "state": "Benue",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Samson Danjuma Oche",
+      "email": "samson.oche@horemow.com",
+      "scope": "Nasarawa State",
+      "country": "Nigeria",
+      "state": "Nasarawa",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Samuel Sani Longs",
+      "email": "samuel.longs@horemow.com",
+      "scope": "Kogi State",
+      "country": "Nigeria",
+      "state": "Kogi",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Patrick Mgbada",
+      "email": "patrick.mgbada@horemow.com",
+      "scope": "Niger State",
+      "country": "Nigeria",
+      "state": "Niger",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Sam Okoroafor",
+      "email": "sam.okoroafor@horemow.com",
+      "scope": "Cross Rivers State",
+      "country": "Nigeria",
+      "state": "Cross River",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Theophilus Emeribe",
+      "email": "theophilus.emeribe@horemow.com",
+      "scope": "Rivers State",
+      "country": "Nigeria",
+      "state": "Rivers",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Ben Akpan",
+      "email": "ben.akpan@horemow.com",
+      "scope": "Akwa Ibom State (Acting)",
+      "country": "Nigeria",
+      "state": "Akwa Ibom",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Cletus Odianosen",
+      "email": "cletus.odianosen@horemow.com",
+      "scope": "Edo State",
+      "country": "Nigeria",
+      "state": "Edo",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Thomas Emumejakpor",
+      "email": "thomas.emumejakpor@horemow.com",
+      "scope": "Delta State",
+      "country": "Nigeria",
+      "state": "Delta",
+      "zone": ""
+    },
+    {
+      "name": "Pst Princewill Etiga",
+      "email": "princewill.etiga@horemow.com",
+      "scope": "Bayelsa State",
+      "country": "Nigeria",
+      "state": "Bayelsa",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Chukwuma Ogbuehi",
+      "email": "chukwuma.ogbuehi@horemow.com",
+      "scope": "Imo State (Acting)",
+      "country": "Nigeria",
+      "state": "Imo",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Nathaniel Eje Honour",
+      "email": "nathaniel.honour@horemow.com",
+      "scope": "Ebonyi State",
+      "country": "Nigeria",
+      "state": "Ebonyi",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Linus Okezie",
+      "email": "linus.okezie@horemow.com",
+      "scope": "Abia State",
+      "country": "Nigeria",
+      "state": "Abia",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Luke Chigozie",
+      "email": "luke.chigozie@horemow.com",
+      "scope": "Anambra State (Acting)",
+      "country": "Nigeria",
+      "state": "Anambra",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Joshua Igwe",
+      "email": "joshua.igwe@horemow.com",
+      "scope": "Enugu State",
+      "country": "Nigeria",
+      "state": "Enugu",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Henry Adero",
+      "email": "henry.adero@horemow.com",
+      "scope": "Lagos State (Acting)",
+      "country": "Nigeria",
+      "state": "Lagos",
+      "zone": ""
+    },
+    {
+      "name": "Pastor James Olaide",
+      "email": "james.olaide@horemow.com",
+      "scope": "Kwara State (Acting)",
+      "country": "Nigeria",
+      "state": "Kwara",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Anthony Oghumah",
+      "email": "anthony.oghumah@horemow.com",
+      "scope": "Ondo State (Acting); Oyo State",
+      "country": "Nigeria",
+      "state": "Ondo",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Joseph Adeleke",
+      "email": "joseph.adeleke@horemow.com",
+      "scope": "Osun State (Acting)",
+      "country": "Nigeria",
+      "state": "Osun",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Dauda Adamu",
+      "email": "dauda.adamu@horemow.com",
+      "scope": "Zone 1, North America – USA (Acting)",
+      "country": "United States",
+      "state": "Zone 1, North America – USA",
+      "zone": "Zone 1"
+    },
+    {
+      "name": "Pastor Theophilus Amaefule",
+      "email": "theophilus.amaefule@horemow.com",
+      "scope": "Zone 2, North America – USA",
+      "country": "United States",
+      "state": "Zone 2, North America – USA",
+      "zone": "Zone 2"
+    },
+    {
+      "name": "Pastor James Sali",
+      "email": "james.sali@horemow.com",
+      "scope": "Zone 3, North America – USA",
+      "country": "United States",
+      "state": "Zone 3, North America – USA",
+      "zone": "Zone 3"
+    },
+    {
+      "name": "Pastor Prosper Ehunyi",
+      "email": "prosper.ehunyi@horemow.com",
+      "scope": "Zone 4, North America – USA (Acting)",
+      "country": "United States",
+      "state": "Zone 4, North America – USA",
+      "zone": "Zone 4"
+    },
+    {
+      "name": "Pastor Douglas Udeh",
+      "email": "douglas.udeh@horemow.com",
+      "scope": "Canada (National Overseer)",
+      "country": "Canada",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Ronald Burton",
+      "email": "ronald.burton@horemow.com",
+      "scope": "Caribbean (National Overseer)",
+      "country": "Caribbean",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Kennedy Okeyelele",
+      "email": "kennedy.okeyelele@horemow.com",
+      "scope": "United Kingdom (Acting); Spain (Acting)",
+      "country": "United Kingdom",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Peter Percy George",
+      "email": "peter.george@horemow.com",
+      "scope": "Austria",
+      "country": "Austria",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Bro. Emmanuel Mbu",
+      "email": "emmanuel.mbu@horemow.com",
+      "scope": "Belgium (Acting); Holland",
+      "country": "Belgium",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Felix E. Ejimagwa",
+      "email": "felix.ejimagwa@horemow.com",
+      "scope": "Germany",
+      "country": "Germany",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Oduware Johnson",
+      "email": "oduware.johnson@horemow.com",
+      "scope": "Scandinavia",
+      "country": "Scandinavia",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Brother Wale Ogunbanjo",
+      "email": "wale.ogunbanjo@horemow.com",
+      "scope": "Italy",
+      "country": "Italy",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Idongesit Ekerete",
+      "email": "idongesit.ekerete@horemow.com",
+      "scope": "Ireland / Northern Ireland",
+      "country": "Ireland",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Paul Alex",
+      "email": "paul.alex@horemow.com",
+      "scope": "Asia Overseer; UAE; Oman (Acting)",
+      "country": "United Arab Emirates",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Bro Duncan Mayaki",
+      "email": "duncan.mayaki@horemow.com",
+      "scope": "Saudi Arabia (Acting)",
+      "country": "Saudi Arabia",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Sis. Gift Agummadu",
+      "email": "gift.agummadu@horemow.com",
+      "scope": "Israel",
+      "country": "Israel",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Prasanna Kumar",
+      "email": "prasanna.kumar@horemow.com",
+      "scope": "Southern India",
+      "country": "India",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Jeremiah Budah",
+      "email": "jeremiah.budah@horemow.com",
+      "scope": "Northern India",
+      "country": "India",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Bro Goodluck Stanley",
+      "email": "goodluck.stanley@horemow.com",
+      "scope": "Philippines",
+      "country": "Philippines",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Bro. Emmanuel Noel",
+      "email": "emmanuel.noel@horemow.com",
+      "scope": "Egypt",
+      "country": "Egypt",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Sis. Fatu Caulker",
+      "email": "fatu.caulker@horemow.com",
+      "scope": "Kuwait",
+      "country": "Kuwait",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Yaovi (Peter) E. Ananou",
+      "email": "yaovi.ananou@horemow.com",
+      "scope": "Togo & Francophone Nations; DR Congo; Chad Republic; Congo Brazaville",
+      "country": "Togo",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Charles Sengova",
+      "email": "charles.sengova@horemow.com",
+      "scope": "Liberia; Sierra Leone",
+      "country": "Liberia",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Lisias Elago Immanuel",
+      "email": "lisias.immanuel@horemow.com",
+      "scope": "Namibia",
+      "country": "Namibia",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Sakeh",
+      "email": "elvis.sakeh@horemow.com",
+      "scope": "Qui Elvis Cameroon",
+      "country": "Cameroon",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Anthony Azi",
+      "email": "anthony.azi@horemow.com",
+      "scope": "Uganda & East Africa; Malawi (overseeing); Zimbabwe*",
+      "country": "Uganda",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Sister Ann Ndirangu",
+      "email": "ann.ndirangu@horemow.com",
+      "scope": "Kenya",
+      "country": "Kenya",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Eric Kodzotse A. Gafah",
+      "email": "eric.gafah@horemow.com",
+      "scope": "Benin",
+      "country": "Benin",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Abraham Agordo",
+      "email": "abraham.agordo@horemow.com",
+      "scope": "Ghana",
+      "country": "Ghana",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Brigitte Yapi Benie",
+      "email": "brigitte.benie@horemow.com",
+      "scope": "Cote D’ivoire",
+      "country": "Côte d’Ivoire",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Kabango",
+      "email": "jean.kabango@horemow.com",
+      "scope": "Jean Rwanda",
+      "country": "Rwanda",
+      "state": "",
+      "zone": ""
+    },
+    {
+      "name": "Pastor Twizeyumukiza Theoneste",
+      "email": "theoneste.twizeyumukiza@horemow.com",
+      "scope": "South Sudan",
+      "country": "South Sudan",
+      "state": "",
+      "zone": ""
+    }
+  ]
+}

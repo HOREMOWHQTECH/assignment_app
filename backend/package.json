@@ -9,7 +9,8 @@
     "start": "node server.js",
     "seed": "node scripts/seed.js",
     "create-admin": "node scripts/create-admin.js",
-    "import:books": "node scripts/import-library-books.mjs"
+    "import:books": "node scripts/import-library-books.mjs",
+    "create-overseers": "node scripts/create-overseer-accounts.mjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
