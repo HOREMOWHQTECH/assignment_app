@@ -1521,6 +1521,14 @@ export default function BookReader() {
             </>
           }
         />
+      ) : book.pdf && contentQuery.isLoading ? (
+        <PhysicalBookReader
+          key={`loading-content-${bookId}`}
+          book={{ id: bookId, title: 'Opening book…', author: '', chapters: [] }}
+          isLoading
+          backTo="/books"
+          backLabel="Library"
+        />
       ) : book.pdf ? (
         <>
           <div className={`flex w-full flex-wrap items-center justify-between gap-2 pb-2${focusMode ? ' hidden' : ''}`}>
