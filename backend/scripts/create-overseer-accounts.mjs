@@ -1,27 +1,13 @@
-// create-overseer-accounts.mjs
+// Creates/updates overseer accounts from the webmail directory PDF or a JSON list.
 //
-// Provisions overseer accounts from the HOREMOW Overseers' Webmail
-// Directory (PDF) or a prepared JSON list of { name, email, scope, country, state }.
+// Usage:
+//   node scripts/create-overseer-accounts.mjs --pdf --extract-data scripts/data/overseer-webmails.json
+//   node scripts/create-overseer-accounts.mjs            (dry run)
+//   node scripts/create-overseer-accounts.mjs --write    (apply)
 //
-//   # Extract the directory PDF into scripts/data/overseer-webmails.json
-//   node scripts/create-overseer-accounts.mjs --pdf "HOREMOW Overseers' Webmail Directory.pdf" --extract-data scripts/data/overseer-webmails.json
-//
-//   # Dry run (default — prints the plan, writes nothing)
-//   node scripts/create-overseer-accounts.mjs
-//   node scripts/create-overseer-accounts.mjs --data scripts/data/overseer-webmails.json
-//
-//   # Apply (creates/updates accounts)
-//   node scripts/create-overseer-accounts.mjs --write
-//   node scripts/create-overseer-accounts.mjs --write --country Nigeria
-//
-// Behaviour:
-// - Existing user  -> role becomes 'overseer' (admins are skipped);
-//   missing name/country/state/zone are filled from the directory entry.
-// - New user       -> created with role 'overseer', a random unusable
-//   password (passwordSet=false, like Google-created accounts). The
-//   overseer sets their own password via Forgot Password on first login,
-//   then completes their profile (chapter/zone/gender) as prompted.
-// - Safe to re-run: already-overseer accounts are reported as unchanged.
+// New accounts get role 'overseer' and passwordSet=false (set password via
+// Forgot Password, then complete profile on first sign-in). Existing users
+// are promoted to overseer; admins are skipped. Safe to re-run.
 
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -40,15 +26,10 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const DEFAULT_DATA = join(SCRIPT_DIR, 'data', 'overseer-webmails.json')
 const DEFAULT_COUNTRY = valueOf('--country') || 'Nigeria'
 
-// ---------------------------------------------------------------------------
-// PDF directory parsing
-// ---------------------------------------------------------------------------
-
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi
 const SCOPE_KEYWORD_RE = /(State|Zone|Country|HQTRS|North America|Acting|Camp|Project|Youth|Children|Overseer\s*\(|Uganda|Malawi|Zimbabwe|Benin|Namibia|South Sudan|Rwanda|Ghana|Kenya|Cameroon|Togo|Liberia|Sierra Leone|Canada|Caribbean|Austria|Belgium|Holland|Germany|Italy|France|Ireland|Israel|Egypt|Kuwait|Philippines|India|Spain|Scandinavia|Saudi Arabia|UAE|Oman|Congo|Chad|United Kingdom)/i
 
-// PDF text extraction breaks addresses across lines ("horemow.co\nm",
-// "horemow.\ncom"). Rejoin a line ending that is inside an email token.
+// PDF extraction splits emails across lines ("horemow.co" / "m"). Rejoin fragments.
 export function rejoinBrokenEmails(text) {
   let out = String(text || '')
   for (let i = 0; i < 3; i += 1) {
@@ -92,17 +73,12 @@ export function parseOverseerDirectoryText(rawText) {
     if (seen.has(email)) continue
     seen.add(email)
 
-    // Drop PENDING placeholder rows (no real email yet) from the segment.
     let cleanedSegment = segment.replace(/PENDING:[\s\S]*?(?=\d{1,3}\s+(?:Pastor|Pst\.?|Bro\.?|Brother|Sis\.?|Sister|Dr\.?|Bishop)\b)/i, '')
-    // If a PENDING row (or page header) merged into this segment, keep
-    // only from the LAST numbered entry start.
     const entryStarts = [...cleanedSegment.matchAll(/(?:^|\n)\s*\d{1,3}\s+(?=(?:Pastor|Pst\.?|Bro\.?|Brother|Sis\.?|Sister|Dr\.?|Bishop)\b)/gi)]
     if (entryStarts.length > 1) {
       cleanedSegment = cleanedSegment.slice(entryStarts[entryStarts.length - 1].index)
     }
     const lines = cleanSegmentLines(cleanedSegment)
-    // The segment for entry N starts right after entry N-1's email; its
-    // first line carries the entry number, e.g. "12 Pastor Yilkes Zumunci".
     let nameLines = []
     let scopeLines = []
     let startedScope = false
@@ -113,9 +89,8 @@ export function parseOverseerDirectoryText(rawText) {
       if (startedScope) scopeLines.push(line)
       else nameLines.push(line)
     }
-    // Single-line entries pack name + scope on one line
-    // ("Pastor Ezekiel Yerima Kaduna State"). Split using the email
-    // local-part: the name ends at the token matching its last part.
+    // One-line entries pack name + scope together. The name ends at the
+    // token matching the last part of the email local-part.
     if (nameLines.length === 1) {
       const localParts = email.split('@')[0].split('.').filter(Boolean)
       const lastPart = localParts[localParts.length - 1]
@@ -129,7 +104,6 @@ export function parseOverseerDirectoryText(rawText) {
         nameLines = [tokens.slice(0, lastIdx + 1).join(' ').trim()]
       }
     }
-    // A merged PENDING row can leave "…48 Pastor <Real Name>" in the name.
     {
       let joined = nameLines.join(' ')
       const hits = [...joined.matchAll(/\s\d{1,3}\s+(?=(?:Pastor|Pst\.?|Bro\.?|Brother|Sis\.?|Sister|Dr\.?|Bishop)\b)/gi)]
@@ -138,8 +112,6 @@ export function parseOverseerDirectoryText(rawText) {
         nameLines = [joined]
       }
     }
-    // Header/intro lines before entry 1 can pose as a name — keep only
-    // lines from the first title-ish line onwards.
     const titleStart = nameLines.findIndex((l) => /^(Pastor|Pst\.?|Dr\.?|Bishop|Rev\.?)\b/i.test(l))
     if (titleStart > 0) nameLines = nameLines.slice(titleStart)
 
@@ -163,10 +135,6 @@ export async function extractDirectoryFromPdf(pdfPath) {
     await pdf.destroy?.().catch?.(() => {})
   }
 }
-
-// ---------------------------------------------------------------------------
-// Scope derivation
-// ---------------------------------------------------------------------------
 
 const STATE_NAME_FIXES = {
   'cross rivers': 'Cross River',
@@ -233,10 +201,6 @@ function nameFromEmail(email) {
     .join(' ')
 }
 
-// ---------------------------------------------------------------------------
-// Main
-// ---------------------------------------------------------------------------
-
 const pdfPath = valueOf('--pdf')
 const extractDataPath = valueOf('--extract-data')
 const dataPath = valueOf('--data') || DEFAULT_DATA
@@ -244,8 +208,6 @@ const write = flag('--write')
 
 let entries
 if (flag('--pdf')) {
-  // --pdf with no usable path falls back to finding the directory PDF in
-  // Downloads (avoids shell quoting issues with apostrophes in the name).
   let resolvedPdf = pdfPath && existsSync(pdfPath) ? resolve(pdfPath) : null
   if (!resolvedPdf) {
     const downloadsDir = join(process.env.USERPROFILE || '', 'Downloads')
@@ -291,13 +253,13 @@ try {
     const existing = await User.findOne({ email })
 
     if (existing && existing.role === 'admin') {
-      report.skipped.push({ email, reason: 'existing admin account — left unchanged' })
+      report.skipped.push({ email, reason: 'existing admin account - left unchanged' })
       continue
     }
 
     if (!existing) {
       const name = entry.name?.trim() || nameFromEmail(email)
-      if (!entry.name?.trim()) report.warnings.push(`${email}: no full name in directory — using "${name}" from email`)
+      if (!entry.name?.trim()) report.warnings.push(`${email}: no full name in directory - using "${name}" from email`)
       if (!scope.state) report.warnings.push(`${email}: no state parsed from scope "${entry.scope || ''}"`)
       report.created.push({ email, name, ...scope })
       if (write) {
@@ -340,17 +302,17 @@ try {
   await disconnectDB()
 }
 
-console.log(`\nMode: ${write ? 'WRITE (applied)' : 'DRY RUN (nothing changed — add --write to apply)'}`)
+console.log(`\nMode: ${write ? 'WRITE (applied)' : 'DRY RUN (nothing changed - add --write to apply)'}`)
 console.log(`created: ${report.created.length}`)
-for (const c of report.created) console.log(`  + ${c.email} — ${c.name} [${c.country} / ${c.state || '?'}]`)
+for (const c of report.created) console.log(`  + ${c.email} - ${c.name} [${c.country} / ${c.state || '?'}]`)
 console.log(`updated to overseer: ${report.updated.length}`)
 for (const u of report.updated) console.log(`  ~ ${u.email} (${u.from} -> overseer)`)
 console.log(`already overseer/unchanged: ${report.unchanged.length}`)
 console.log(`skipped: ${report.skipped.length}`)
-for (const s of report.skipped) console.log(`  ! ${s.email} — ${s.reason}`)
+for (const s of report.skipped) console.log(`  ! ${s.email} - ${s.reason}`)
 if (report.warnings.length) {
   console.log(`warnings: ${report.warnings.length}`)
   for (const w of report.warnings.slice(0, 20)) console.log(`  ? ${w}`)
-  if (report.warnings.length > 20) console.log(`  ? …and ${report.warnings.length - 20} more`)
+  if (report.warnings.length > 20) console.log(`  ? ...and ${report.warnings.length - 20} more`)
 }
 if (failed) process.exitCode = 1
