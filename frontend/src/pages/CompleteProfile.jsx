@@ -24,7 +24,7 @@ export default function CompleteProfile() {
     chapter: user?.chapter || '',
     zone: user?.zone || '',
     gender: user?.gender || '',
-    role: user?.role === 'admin' ? 'admin' : (user?.role || 'member'),
+    role: ['admin', 'overseer'].includes(user?.role) ? user.role : (user?.role || 'member'),
     event: user?.event || '',
     newPassword: '',
     confirmPassword: '',
@@ -58,7 +58,7 @@ export default function CompleteProfile() {
         chapter: form.chapter.trim(),
         zone: form.zone.trim(),
         gender: form.gender,
-        role: form.role === 'admin' ? undefined : form.role,
+        role: ['admin', 'overseer'].includes(form.role) ? undefined : form.role,
         event: form.event,
       })
       if (needsPassword) {
@@ -121,11 +121,17 @@ export default function CompleteProfile() {
         </div>
         <div className="field">
           <label htmlFor="cp-role">Role</label>
-          <select id="cp-role" className="input" value={form.role} onChange={update('role')} disabled={user?.role === 'admin'}>
+          <select id="cp-role" className="input" value={form.role} onChange={update('role')} disabled={['admin', 'overseer'].includes(user?.role)}>
             <option value="member">Member</option>
             <option value="leader">Leader</option>
+            {user?.role === 'overseer' && <option value="overseer">Overseer</option>}
             {user?.role === 'admin' && <option value="admin">Admin</option>}
           </select>
+          {user?.role === 'overseer' && (
+            <p className="sub" style={{ margin: '4px 0 0' }}>
+              Your overseer role covers members in your country, state/region and zone. You can update those details, but the role itself is managed by an administrator.
+            </p>
+          )}
         </div>
         <div className="field">
           <label htmlFor="cp-event">Primary event</label>

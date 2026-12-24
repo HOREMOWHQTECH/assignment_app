@@ -244,14 +244,19 @@ authRouter.patch(
       patch.event = event
     }
     if (req.body.role !== undefined) {
-      if (user.role === 'admin') throw badRequest('Admin accounts cannot change their own role')
-      // Overseer is admin-managed only (approve/remove in Admin > Users);
-      // overseers cannot demote themselves or switch to/from the role here.
-      if (user.role === 'overseer') throw badRequest('Overseer role is managed by an administrator')
       const role = String(req.body.role)
-      if (!['member', 'leader'].includes(role)) throw badRequest('Invalid role')
-      patch.role = role
-      if (role !== 'member') patch.overseerRequested = false
+      // Resubmitting the current role is a no-op (profile forms echo it),
+      // so overseers/admins can complete their profile without tripping
+      // the role-change guards below.
+      if (role !== user.role) {
+        if (user.role === 'admin') throw badRequest('Admin accounts cannot change their own role')
+        // Overseer is admin-managed only (approve/remove in Admin > Users);
+        // overseers cannot demote themselves or switch to/from the role here.
+        if (user.role === 'overseer') throw badRequest('Overseer role is managed by an administrator')
+        if (!['member', 'leader'].includes(role)) throw badRequest('Invalid role')
+        patch.role = role
+        if (role !== 'member') patch.overseerRequested = false
+      }
     }
     if (req.body.email !== undefined) {
       const email = normalizeEmail(req.body.email)

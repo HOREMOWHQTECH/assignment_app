@@ -155,7 +155,7 @@ export default function Overseer() {
           <div>
             <h1>Overseer Monitoring</h1>
             <p className="sub">
-              Members in your scope{scope ? ` — ${[scope.country, scope.state].filter(Boolean).join(' · ')}` : ''}. Track their assignment progress and record paper forms.
+              Members in your scope{scope ? ` — ${[scope.country, scope.state, scope.zone].filter(Boolean).join(' · ')}` : ''}. Track their assignment progress and record paper forms.
             </p>
           </div>
           <div className="bs-stats">

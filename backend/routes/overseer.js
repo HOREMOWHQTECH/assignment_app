@@ -34,12 +34,30 @@ const requireOverseer = asyncHandler(async (req, _res, next) => {
 
 overseerRouter.use(protect, requireOverseer)
 
-// Scope: admins see everyone; overseers see members/leaders in the same
-// country + state/region as themselves.
+// Scope: admins see everyone; overseers see members/leaders matching any
+// of their assigned geography — same country+state/region, same zone, or
+// (when no state/zone is set) the same country.
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function zoneCore(zone) {
+  return String(zone || '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\bacting\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 function scopeFilter(me) {
   if (me.role === 'admin') return {}
-  if (!me.country || !me.state) return { _id: null }
-  return { country: me.country, state: me.state }
+  // Precedence by assignment kind: zone overseer -> their zone;
+  // state overseer -> country+state; otherwise country-wide.
+  const core = zoneCore(me.zone)
+  if (core) return { zone: { $regex: escapeRegExp(core), $options: 'i' } }
+  if (me.country && me.state) return { country: me.country, state: me.state }
+  if (me.country) return { country: me.country }
+  return { _id: null }
 }
 
 function memberFilter(me) {
@@ -83,8 +101,12 @@ overseerRouter.get(
     res.json({
       overseer: sanitizeUser(req.overseer.toObject()),
       scope: req.overseer.role === 'admin'
-        ? { country: null, state: null }
-        : { country: req.overseer.country || '', state: req.overseer.state || '' },
+        ? { country: null, state: null, zone: null }
+        : {
+            country: req.overseer.country || '',
+            state: req.overseer.state || '',
+            zone: req.overseer.zone || '',
+          },
       members: detailed,
     })
   }),
