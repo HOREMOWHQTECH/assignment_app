@@ -251,12 +251,3 @@ export default function BookBlocks({ blocks = [], quoteBorder = 'border-ink/30',
     )
   })
 }
-
-/** Renders a plain-text page (remote PDF pages) with saved highlights marked. */
-export function MarkedPageText({ text, quotes, onRemoveHighlight }) {
-  return (
-    <div className="whitespace-pre-wrap break-words">
-      <MarkedText text={text} quotes={quotes} onRemoveHighlight={onRemoveHighlight} />
-    </div>
-  )
-}

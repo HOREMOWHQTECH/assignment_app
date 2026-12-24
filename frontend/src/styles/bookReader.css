@@ -139,11 +139,38 @@
   margin-block: 0 var(--space-block);
 }
 
-/* Headings balance; body pretty-wraps. */
-.book-prose h1,
-.book-prose h2,
+/* Headings balance; body pretty-wraps. Sizes derive from --font-size
+   (set inline by the reader) scaled by --heading-scale. */
+.book-prose h1 {
+  font-size: calc(var(--font-size) * var(--heading-scale) * 1.4);
+}
+.book-prose h2 {
+  font-size: calc(var(--font-size) * var(--heading-scale));
+}
 .book-prose h3 {
-  text-wrap: balance;
+  font-size: calc(var(--font-size) * var(--heading-scale) * 0.83);
+}
+
+/* Reader themes as variables (applied via .book-theme-* on the reader card). */
+.book-theme-paper {
+  --reader-bg: #f8f5ef;
+  --reader-fg: #1d2430;
+  --reader-border: rgba(20, 32, 26, 0.3);
+}
+.book-theme-sepia {
+  --reader-bg: #f3ead8;
+  --reader-fg: #3a2d1d;
+  --reader-border: rgba(58, 45, 29, 0.35);
+}
+.book-theme-night {
+  --reader-bg: #141a17;
+  --reader-fg: #ddd7ca;
+  --reader-border: rgba(221, 215, 202, 0.3);
+}
+.book-theme-paper .book-prose blockquote,
+.book-theme-sepia .book-prose blockquote,
+.book-theme-night .book-prose blockquote {
+  border-color: var(--reader-border);
 }
 
 /* Table of contents: title left, dotted leader, page right. */

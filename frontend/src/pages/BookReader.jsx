@@ -144,7 +144,7 @@ function PageFace({
           style={{ '--page-h': `${measureHeight || 620}px` }}
         >
           <div className="mx-auto w-full max-w-[720px] px-5 pb-14 pt-7">
-            <div className={PAGE_CLASSES.flow} style={{ fontSize: `${fontSize}px` }}>
+            <div className={PAGE_CLASSES.flow} style={{ fontSize: `${fontSize}px`, '--font-size': `${fontSize}px` }}>
               {remoteBlocks ? (
                 // Front-matter pages (title/copyright/dedication) are faded so
                 // they read as book furniture, not body content.
@@ -207,7 +207,7 @@ function PageFace({
             className={`${PAGE_CLASSES.flow} transition-opacity duration-200 motion-reduce:transition-none ${
               dimmed ? 'opacity-55' : 'opacity-100'
             }`}
-            style={{ fontSize: `${fontSize}px` }}
+            style={{ fontSize: `${fontSize}px`, '--font-size': `${fontSize}px` }}
           >
             {page ? (
               <div className={isFrontMatter ? 'opacity-60' : undefined}>
@@ -1088,6 +1088,7 @@ export function PhysicalBookReader({
           focusMode ? 'max-w-none rounded-none border-0 shadow-none' : 'max-w-5xl rounded-[18px] border shadow-sm',
           t.border,
           t.surface,
+          `book-theme-${theme}`,
         ].join(' ')}
       >
         {/* Top bar: Prev / Page X of N / Next */}

@@ -32,10 +32,10 @@ export const PAGE_CLASSES = {
   footer: 'page-folio mt-4 pt-2 shrink-0 text-center text-[9px] font-bold tracking-[0.2em] tabular-nums text-[#9ca3af] select-none',
   chapterHeader: 'pt-[5em] mb-8 text-center select-none',
   chapterLabel: 'text-xs uppercase tracking-[0.25em] opacity-60 mb-2 font-medium',
-  chapterTitle: 'h1 font-bold text-[2.1rem] md:text-[2.25rem] text-center tracking-wide leading-[1.25] max-w-none m-0',
+  chapterTitle: 'h1 font-bold text-center tracking-wide leading-[1.25] max-w-none m-0',
   chapterDivider: 'mx-auto mt-5 flex items-center justify-center gap-3 w-32 opacity-40',
-  h2: 'h2 font-bold text-[1.5rem] mt-8 mb-3 text-left leading-[1.3]',
-  h3: 'h3 font-semibold text-[1.25rem] mt-6 mb-2 text-left leading-[1.3]',
+  h2: 'h2 font-bold mt-8 mb-3 text-left leading-[1.3]',
+  h3: 'h3 font-semibold mt-6 mb-2 text-left leading-[1.3]',
   h3Numbered: 'h3 font-bold text-[1.05rem] mt-6 mb-2 text-center leading-[1.35]',
   pBase: 'p my-0 font-normal',
   tocItem: 'toc-item flex items-baseline gap-2 my-1',
@@ -693,6 +693,7 @@ export function usePagination(content, pageWidth, pageHeight, fontSize, options 
       const flowEl = document.createElement('div')
       flowEl.className = PAGE_CLASSES.flow
       flowEl.style.fontSize = `${fontSize}px`
+      flowEl.style.setProperty('--font-size', `${fontSize}px`)
       viewportEl.appendChild(flowEl)
 
       const footerEl = document.createElement('footer')
@@ -986,32 +987,40 @@ export function usePagination(content, pageWidth, pageHeight, fontSize, options 
                 }
                 flowEl.removeChild(wholeNode)
 
-                // Binary search largest word index `bestIdx` that fits on the current page
-                let lo = 0
-                let hi = remainingWords.length - 1
-                let bestIdx = -1
-
-                while (lo <= hi) {
-                  const mid = (lo + hi) >> 1
-                  const testFrag = makeFragment(
-                    block,
-                    cursorChar,
-                    remainingWords[mid].end,
-                    isContinuation,
-                    true,
-                  )
-                  const testNode = createBlockElement(testFrag)
-                  flowEl.appendChild(testNode)
-                  const ok = fitsFlow()
-                  flowEl.removeChild(testNode)
-
-                  if (ok) {
-                    bestIdx = mid
-                    lo = mid + 1
-                  } else {
-                    hi = mid - 1
+                // Split at sentence boundaries first: only word indices that
+                // end a sentence are candidates. Fall back to word-level
+                // splits only when no sentence fits (fresh page / one very
+                // long sentence) so pagination can never stall.
+                const sentenceIdxs = []
+                remainingWords.forEach((w, wi) => {
+                  if (wi < remainingWords.length - 1 && /[.!?…]["'”’)\]]*$/.test(block.plainText.slice(w.start, w.end))) {
+                    sentenceIdxs.push(wi)
                   }
+                })
+
+                const findBestIdx = (candidates) => {
+                  let lo = 0
+                  let hi = candidates.length - 1
+                  let best = -1
+                  while (lo <= hi) {
+                    const mid = (lo + hi) >> 1
+                    const wordIdx = candidates[mid]
+                    const testFrag = makeFragment(block, cursorChar, remainingWords[wordIdx].end, isContinuation, true)
+                    const testNode = createBlockElement(testFrag)
+                    flowEl.appendChild(testNode)
+                    const ok = fitsFlow()
+                    flowEl.removeChild(testNode)
+                    if (ok) {
+                      best = wordIdx
+                      lo = mid + 1
+                    } else {
+                      hi = mid - 1
+                    }
+                  }
+                  return best
                 }
+
+                let bestIdx = sentenceIdxs.length ? findBestIdx(sentenceIdxs) : -1
 
                 // If nothing fits on current non-empty page, flush to a fresh page and try again
                 if (bestIdx < 0) {
@@ -1020,8 +1029,9 @@ export function usePagination(content, pageWidth, pageHeight, fontSize, options 
                     else flushPage()
                     continue
                   }
-                  // Safety fallback for abnormally tiny viewports: force 1 word so we never stall
-                  bestIdx = 0
+                  // Fresh page but no complete sentence fits: word-level fallback.
+                  bestIdx = findBestIdx(remainingWords.map((_, i) => i))
+                  if (bestIdx < 0) bestIdx = 0
                 }
 
                 // Measure prefix line count (orphan check: require >= 2 lines at page bottom)
