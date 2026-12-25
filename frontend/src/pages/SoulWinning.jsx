@@ -121,7 +121,7 @@ export default function SoulWinning() {
                   <span className="bench-count">{count}/{target}</span>
                 </div>
                 <div className="book-bar"><i style={{ width: `${pct}%` }} /></div>
-                <span className="bench-hint">{done ? 'Target reached!' : `${Math.max(0, target - count)} to go`}</span>
+                <span className="bench-hint">{done ? 'Target reached!' : `${pct}% · ${Math.max(0, target - count)} to go`}</span>
               </div>
             )
           })}

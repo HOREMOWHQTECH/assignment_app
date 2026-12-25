@@ -82,42 +82,64 @@ function fmtCountdown(ms) {
   return `${minutes}m`
 }
 
-function ConferenceCard({ conference }) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30000)
-    return () => clearInterval(t)
-  }, [])
-  const start = conference.startDate ? new Date(`${conference.startDate}T00:00:00`) : null
-  const end = conference.endDate ? new Date(`${conference.endDate}T23:59:59`) : null
-  const startsIn = start ? start.getTime() - now : null
-  const endsIn = end ? end.getTime() - now : null
-  const roleLabel = conference.role === 'leaders' ? 'leader' : 'member'
-  const prayer = conference.components?.find((c) => c.key === 'prayers') || conference
-  let timing = ''
-  if (endsIn != null && endsIn <= 0) timing = `The ${conference.label} window ended on ${fmtDate(conference.endDate)}.`
-  else if (startsIn != null && startsIn > 0) timing = `Starts in ${fmtCountdown(startsIn)} · ends ${fmtDate(conference.endDate)}`
-  else if (endsIn != null) timing = `${fmtCountdown(endsIn)} left before ${conference.label} closes`
-  else timing = 'Ask your admin to set the start and end dates for this conference.'
-
+function KpiRow({ label, logged, target, remaining, percent, format }) {
   return (
-    <section className="admin-section">
-      <h2>Conference goal — {conference.label}</h2>
-      <div className="bench-grid">
-        <div className={`bench-card${prayer.percent >= 100 ? ' done' : ''}`}>
-          <div className="bench-top"><span className="bench-label">Target</span><span className="bench-count">{fmtHours(prayer.target)}</span></div>
-          <div className="book-bar"><i style={{ width: `${prayer.percent ?? 0}%` }} /></div>
-          <span className="bench-hint">{pctText(prayer.percent)} of the {conference.label} prayer target · {fmtHours(prayer.remaining)} left</span>
-        </div>
-        <div className="bench-card">
-          <div className="bench-top"><span className="bench-label">Prayed</span><span className="bench-count">{fmtHours(prayer.logged)}</span></div>
-          <span className="bench-hint">{timing}</span>
-          {(conference.startDate || conference.endDate) && (
-            <span className="bench-hint">Window: {conference.startDate ? fmtDate(conference.startDate) : 'not set'} — {conference.endDate ? fmtDate(conference.endDate) : 'not set'}</span>
-          )}
-        </div>
+    <div className="conf-kpi-row">
+      <div className="conf-kpi-line">
+        <span>{label}</span>
+        <strong>
+          {format(logged)}{target > 0 ? ` / ${format(target)}` : ''}
+          {target > 0 && <em>{format(remaining)} left</em>}
+        </strong>
       </div>
-    </section>
+      <div className="book-bar" aria-hidden="true">
+        <i style={{ width: `${Math.min(100, Math.max(0, percent ?? 0))}%` }} />
+      </div>
+      <span className="bench-hint">
+        {target > 0 ? `${pctText(percent)} of Admin target` : 'No Admin target set'}
+      </span>
+    </div>
+  )
+}
+
+// Sleek per-conference KPI: hours prayed + hours left vs the Admin
+// prayer target, and fasts + fasts left vs the Admin fasting target.
+function ConferenceCard({ conference }) {
+  const prayer = conference.components?.find((c) => c.key === 'prayers')
+  const fasting = conference.components?.find((c) => c.key === 'fasting')
+  const percent = prayer?.percent ?? conference.percent
+  return (
+    <article className={`conf-kpi-card${percent >= 100 ? ' done' : ''}`}>
+      <div className="conf-kpi-head">
+        <h2>{conference.label}</h2>
+        <span className="bench-count">{pctText(percent)}</span>
+      </div>
+      {prayer && (
+        <KpiRow
+          label="Prayed"
+          logged={prayer.logged}
+          target={prayer.target}
+          remaining={prayer.remaining}
+          percent={prayer.percent}
+          format={fmtHours}
+        />
+      )}
+      {fasting && (
+        <KpiRow
+          label="Fasting"
+          logged={fasting.logged}
+          target={fasting.target}
+          remaining={fasting.remaining}
+          percent={fasting.percent}
+          format={(value) => `${value} ${value === 1 ? 'day' : 'days'}`}
+        />
+      )}
+      {(conference.startDate || conference.endDate) && (
+        <span className="bench-hint">
+          {conference.startDate ? fmtDate(conference.startDate) : '—'} — {conference.endDate ? fmtDate(conference.endDate) : '—'}
+        </span>
+      )}
+    </article>
   )
 }
 
@@ -180,8 +202,13 @@ export default function PrayerFasting() {
     return d
   }, [])
   const monthFasts = useMemo(() => fasts.filter((f) => new Date(f.date) >= monthStart), [fasts, monthStart])
-  const fastTarget = (fastingTargets.general || 0) + (fastingTargets.women || 0) + (fastingTargets.ministries || 0) + (fastingTargets.youth || 0)
-  const fastPct = fastTarget ? Math.min(100, Math.round((monthFasts.length / fastTarget) * 100)) : 0
+  const visibleFastKeys = new Set(audiences.map((a) => a.key))
+  const fastTarget = audiences.reduce((sum, a) => sum + (fastingTargets[a.key] || 0), 0)
+  const monthFastCount = monthFasts.filter((entry) => {
+    const events = entry.events?.length ? entry.events : ['general']
+    return events.some((key) => visibleFastKeys.has(key))
+  }).length
+  const fastPct = fastTarget ? Math.min(100, Math.round((monthFastCount / fastTarget) * 100)) : 0
 
   const startTimer = () => { startedAtRef.current = Date.now(); setRunning(true) }
   const pauseTimer = () => {
@@ -264,9 +291,18 @@ export default function PrayerFasting() {
           </div>
         </div>
 
-        {Array.isArray(report?.conferences) && report.conferences.length > 0
-          ? report.conferences.map((c) => <ConferenceCard key={c.key} conference={c} />)
-          : report?.conference ? <ConferenceCard conference={report.conference} /> : null}
+        {(() => {
+          const visibleKeys = new Set(audiences.map((a) => a.key))
+          const conferences = (Array.isArray(report?.conferences) && report.conferences.length > 0
+            ? report.conferences
+            : report?.conference ? [report.conference] : []
+          ).filter((c) => visibleKeys.has(c.key))
+          return conferences.length > 0 && (
+            <div className="conf-kpi-grid">
+              {conferences.map((c) => <ConferenceCard key={c.key} conference={c} />)}
+            </div>
+          )
+        })()}
 
         {error && <p className="form-error">{error}</p>}
         {fastsError && <p className="form-error">{errorMessage(fastsError)}</p>}
@@ -277,10 +313,10 @@ export default function PrayerFasting() {
             <div className={`bench-card${fastTarget > 0 && fastPct >= 100 ? ' done' : ''}`}>
               <div className="bench-top">
                 <span className="bench-label">This month</span>
-                <span className="bench-count">{monthFasts.length} / {fastTarget} fasts</span>
+                <span className="bench-count">{monthFastCount} / {fastTarget} fasts</span>
               </div>
               <div className="book-bar"><i style={{ width: `${fastPct}%` }} /></div>
-              <span className="bench-hint">{fastTarget === 0 ? 'No monthly fasting target set.' : fastPct >= 100 ? 'Monthly fasting target reached!' : `${fastPct}% complete`}</span>
+              <span className="bench-hint">{fastTarget === 0 ? 'No monthly fasting target set.' : fastPct >= 100 ? 'Monthly fasting target reached!' : `${fastPct}% complete · ${Math.max(0, fastTarget - monthFastCount)} left`}</span>
             </div>
           </div>
           <form className="msg-form" onSubmit={logFast} style={{ marginTop: 12 }}>
