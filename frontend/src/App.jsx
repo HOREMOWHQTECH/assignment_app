@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext.jsx'
+import InstallPrompt from './components/InstallPrompt.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import BibleStudy from './pages/BibleStudy.jsx'
 import Books from './pages/Books.jsx'
@@ -84,6 +85,7 @@ function RequireIncompleteProfile({ children }) {
 
 export default function App() {
   return (
+    <>
     <Routes>
       <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
       <Route path="/register" element={<GuestOnly><Register /></GuestOnly>} />
@@ -109,5 +111,7 @@ export default function App() {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    <InstallPrompt />
+    </>
   )
 }

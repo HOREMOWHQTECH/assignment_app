@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import * as pdfjsLib from 'pdfjs-dist'
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { api, apiPdf, errorMessage } from '../api/client.js'
+import { api, apiPdf, errorMessage, getToken } from '../api/client.js'
 import { useSpeechReader } from '../hooks/useSpeechReader.js'
 import SpeechBar from './SpeechBar.jsx'
 
@@ -105,15 +105,37 @@ export default function PdfImageReader({
 
     ;(async () => {
       try {
-        const buffer = await apiPdf(fileEndpoint, {
-          signal: controller.signal,
-          onProgress: (fraction) => {
+        // Industry-standard loading (as in Mozilla's viewer / Acrobat web):
+        // stream the PDF by byte ranges and render the first page as soon
+        // as its bytes arrive instead of downloading the whole file first.
+        // Falls back to a full in-memory download if range loading fails.
+        let doc = null
+        try {
+          const token = getToken()
+          const loadingTask = pdfjsLib.getDocument({
+            url: `${API_BASE_URL}${fileEndpoint}`,
+            httpHeaders: token ? { Authorization: `Bearer ${token}` } : undefined,
+            disableAutoFetch: true,
+            rangeChunkSize: 1024 * 1024,
+          })
+          loadingTask.onProgress = ({ loaded, total }) => {
             lastProgressAt = Date.now()
-            if (active) setDownloadProgress(fraction)
-          },
-        })
-        const data = buffer instanceof Uint8Array ? buffer.slice() : new Uint8Array(buffer.slice(0))
-        const doc = await pdfjsLib.getDocument({ data }).promise
+            if (active && total > 0) setDownloadProgress(Math.min(1, loaded / total))
+          }
+          doc = await loadingTask.promise
+          if (active) setDownloadProgress(1)
+        } catch (rangeError) {
+          if (!active) throw rangeError
+          const buffer = await apiPdf(fileEndpoint, {
+            signal: controller.signal,
+            onProgress: (fraction) => {
+              lastProgressAt = Date.now()
+              if (active) setDownloadProgress(fraction)
+            },
+          })
+          const data = buffer instanceof Uint8Array ? buffer.slice() : new Uint8Array(buffer.slice(0))
+          doc = await pdfjsLib.getDocument({ data }).promise
+        }
         if (!active) {
           doc.destroy()
           return
