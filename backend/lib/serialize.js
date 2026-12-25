@@ -1,3 +1,5 @@
+import { normalizeAudiences } from './books.js'
+
 export function serializeUserEntry(entry) {
   if (!entry) return null
   const data = typeof entry.toObject === 'function' ? entry.toObject() : entry
@@ -11,7 +13,9 @@ export function serializeBook(book) {
     id: data.id,
     title: data.title,
     author: data.author,
-    audiences: data.audiences || [],
+    // Missing/empty audiences serialize as General; legacy spellings
+    // (ministers/woman) canonicalize. Cover/author are the real stored ones.
+    audiences: normalizeAudiences(data.audiences),
     custom: Boolean(data.custom),
     pdf: Boolean(data.pdf),
     pages: data.pages || 0,

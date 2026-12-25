@@ -5,20 +5,16 @@ import Icon from '../components/Icon.jsx'
 import { useBookProgress, useBooksLibrary, useBookCovers } from '../api/books.js'
 import { errorMessage } from '../api/client.js'
 
-const PAGE_SIZE = 8
-
 export default function Books() {
   const [audience, setAudience] = useState('all')
   const [searchOpen, setSearchOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [shown, setShown] = useState(PAGE_SIZE)
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300)
     return () => clearTimeout(timer)
   }, [search])
-  useEffect(() => { setShown(PAGE_SIZE) }, [audience, debouncedSearch])
 
   const library = useBooksLibrary({ search: debouncedSearch, audience })
   const books = library.data?.books || []
@@ -34,8 +30,6 @@ export default function Books() {
   const total = summary?.total ?? 0
   const completed = summary?.completed ?? 0
   const percent = total > 0 ? Math.round((completed / total) * 100) : 0
-  const visibleBooks = books.slice(0, shown)
-  const remaining = books.length - visibleBooks.length
 
   return (
     <AppShell bare>
@@ -111,7 +105,7 @@ export default function Books() {
         )}
 
         <section className="books-list" aria-label="Books">
-          {visibleBooks.map((book) => {
+          {books.map((book) => {
             const state = progress[book.id] || {}
             const isCompleted = Boolean(state.completed)
             return (
@@ -168,11 +162,6 @@ export default function Books() {
           )}
         </section>
 
-        {remaining > 0 && (
-          <button type="button" className="books-more" onClick={() => setShown((n) => n + PAGE_SIZE)}>
-            {remaining} more {remaining === 1 ? 'book' : 'books'} in your library
-          </button>
-        )}
       </main>
     </AppShell>
   )

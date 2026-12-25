@@ -58,12 +58,12 @@ test('conference percent: logged/target, missing target is null (dash)', () => {
   assert.equal(targetPercent(0, 0), null)
 })
 
-test('hero aggregate sums only conferences with targets, capped per row', () => {
-  assert.equal(aggregatePercent([{ logged: 10, target: 0 }]), null)
+test('hero aggregate averages conference percents, null when none', () => {
+  assert.equal(aggregatePercent([{ percent: null }, {}]), null)
   assert.equal(aggregatePercent([
-    { logged: 50, target: 100 },
-    { logged: 200, target: 100 },
-    { logged: 999, target: 0 },
+    { percent: 50 },
+    { percent: 100 },
+    { percent: null },
   ]), 75)
 })
 

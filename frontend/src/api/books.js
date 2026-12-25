@@ -24,8 +24,8 @@ export function useBooksQuery() {
   })
 }
 
-// Library screen: server-side search + audience tab, summary and tabs
-// (Women tab only when applicable to the signed-in user).
+// Library screen: server-side search + audience tab over ALL admin DB
+// books (tabs All/General/Women/Ministers/Youth for everyone).
 export function useBooksLibrary({ search = '', audience = 'all' } = {}) {
   const params = new URLSearchParams()
   if (search.trim()) params.set('search', search.trim())

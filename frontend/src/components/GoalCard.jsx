@@ -11,17 +11,20 @@ const item = {
 }
 
 export default function GoalCard({ goal }) {
-  const belowHalf = goal.percent < 50
+  const hasPercent = goal.percent !== null && goal.percent !== undefined
+  const belowHalf = hasPercent && goal.percent < 50
   return (
     <motion.section className="card goal" variants={container} initial="hidden" animate="show">
       <motion.h2 variants={item}>Goal Score</motion.h2>
       <motion.div variants={item}>
         <GoalRing percent={goal.percent} />
       </motion.div>
-      <motion.span className={`tag ${belowHalf ? 'amb' : ''}`} variants={item}>
-        {belowHalf ? 'Below 50%' : 'On Track'}
-      </motion.span>
-      <motion.p variants={item}>{goal.message}</motion.p>
+      {hasPercent && (
+        <motion.span className={`tag ${belowHalf ? 'amb' : ''}`} variants={item}>
+          {belowHalf ? 'Below 50%' : 'On Track'}
+        </motion.span>
+      )}
+      {hasPercent && goal.message && <motion.p variants={item}>{goal.message}</motion.p>}
     </motion.section>
   )
 }

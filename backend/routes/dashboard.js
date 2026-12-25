@@ -6,15 +6,16 @@ import { EVENT_FILTERS, EVENT_KEYS } from '../constants/defaults.js'
 import { asyncHandler, badRequest, forbidden, notFound } from '../lib/errors.js'
 import { events, sanitizeUser } from '../lib/validation.js'
 import { visibleConferenceKeys } from '../lib/guards.js'
+import { goalMessage } from '../lib/kpi.js'
 
 export const dashboardRouter = Router()
 dashboardRouter.use(protect)
 
 // GET /api/dashboard?event=general|women|ministries|youth
-// Real data only. Conference percent = prayer minutes logged in that
-// conference's configured period / its required target (event-targets
-// config, leaders/members). No target configured => percent: null (dash).
-// Hero percent aggregates the visible conferences that have a target.
+// Real data only. Conference KPI percent averages the capped component
+// percents from every Admin target source (prayer event-targets, message
+// benchmarks, soul-targets, fasting-targets — see lib/kpi.js); null only
+// when no component has a target. Hero = average conference percent.
 // See docs/API_CONTRACT.md — mobile consumes the same shape.
 dashboardRouter.get(
   '/',
@@ -39,7 +40,9 @@ dashboardRouter.get(
     ])
 
     const profile = sanitizeUser(user)
-    const roleLabels = { admin: 'Administrator', leader: 'Leader', overseer: 'Overseer', member: 'General Member' }
+    // Members carry no role label in the name area (subtitle is just
+    // chapter/zone); the DB role itself is unchanged (roleKey).
+    const roleLabels = { admin: 'Administrator', leader: 'Leader', overseer: 'Overseer', member: '' }
     const eventFilters = EVENT_FILTERS.filter((filter) => visible.includes(filter.value))
     const heroPercent = report.heroPercent
 
@@ -53,11 +56,8 @@ dashboardRouter.get(
         percent: heroPercent,
         grade: report.grade,
         belowGoal: heroPercent !== null && heroPercent < 50,
-        message: heroPercent === null
-          ? 'No conference target set yet'
-          : heroPercent < 50
-            ? 'Goal score below 50%'
-            : 'Goal score on track',
+        // Empty when there is no percent — no "no target" notice.
+        message: goalMessage(heroPercent),
       },
       streak,
       filters: {

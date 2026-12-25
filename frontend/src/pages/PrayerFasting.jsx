@@ -92,6 +92,7 @@ function ConferenceCard({ conference }) {
   const startsIn = start ? start.getTime() - now : null
   const endsIn = end ? end.getTime() - now : null
   const roleLabel = conference.role === 'leaders' ? 'leader' : 'member'
+  const prayer = conference.components?.find((c) => c.key === 'prayers') || conference
   let timing = ''
   if (endsIn != null && endsIn <= 0) timing = `The ${conference.label} window ended on ${fmtDate(conference.endDate)}.`
   else if (startsIn != null && startsIn > 0) timing = `Starts in ${fmtCountdown(startsIn)} · ends ${fmtDate(conference.endDate)}`
@@ -103,13 +104,13 @@ function ConferenceCard({ conference }) {
       <h2>Conference goal — {conference.label}</h2>
       <p className="sub">Your {roleLabel} target for this conference.</p>
       <div className="bench-grid">
-        <div className={`bench-card${conference.completed ? ' done' : ''}`}>
-          <div className="bench-top"><span className="bench-label">Target</span><span className="bench-count">{fmtHours(conference.target)}</span></div>
-          <div className="book-bar"><i style={{ width: `${conference.percent ?? 0}%` }} /></div>
-          <span className="bench-hint">{pctText(conference.percent)} of the {conference.label} target · {fmtHours(conference.remaining)} left</span>
+        <div className={`bench-card${prayer.percent >= 100 ? ' done' : ''}`}>
+          <div className="bench-top"><span className="bench-label">Target</span><span className="bench-count">{fmtHours(prayer.target)}</span></div>
+          <div className="book-bar"><i style={{ width: `${prayer.percent ?? 0}%` }} /></div>
+          <span className="bench-hint">{pctText(prayer.percent)} of the {conference.label} prayer target · {fmtHours(prayer.remaining)} left</span>
         </div>
         <div className="bench-card">
-          <div className="bench-top"><span className="bench-label">Prayed</span><span className="bench-count">{fmtHours(conference.logged)}</span></div>
+          <div className="bench-top"><span className="bench-label">Prayed</span><span className="bench-count">{fmtHours(prayer.logged)}</span></div>
           <span className="bench-hint">{timing}</span>
           {(conference.startDate || conference.endDate) && (
             <span className="bench-hint">Window: {conference.startDate ? fmtDate(conference.startDate) : 'not set'} — {conference.endDate ? fmtDate(conference.endDate) : 'not set'}</span>

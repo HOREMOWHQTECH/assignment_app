@@ -8,18 +8,16 @@ import { streamImage, streamPdf } from '../lib/gridfs.js'
 import { getCachedPagesWindow, scheduleBackgroundIndex } from '../lib/pdf-cache.js'
 import { integer } from '../lib/validation.js'
 import { serializeBook } from '../lib/serialize.js'
-import { canAccessAudiences, eligibleAudiences, escapeRegExp, visibleConferenceKeys } from '../lib/guards.js'
+import { BOOK_TABS, booksSummary, filterBooks } from '../lib/books.js'
 
 export const booksRouter = Router()
 booksRouter.use(protect)
 
-async function findBook(id, req) {
+// Every book in the admin DB is readable by every signed-in user —
+// audiences drive the tab filter only, never access.
+async function findBook(id) {
   const book = await Book.findOne({ id })
-  // Audience enforcement: a book outside the user's audiences is
-  // indistinguishable from a missing one.
-  if (!book || (req && !canAccessAudiences(req.dbUser, book.audiences))) {
-    throw notFound('Book not found')
-  }
+  if (!book) throw notFound('Book not found')
   return book
 }
 
@@ -45,60 +43,24 @@ function highlightView(doc) {
   return (doc?.highlights || []).map(({ chapter, page, quote }) => ({ chapter, page, quote }))
 }
 
-const TAB_LABELS = { general: 'General', women: 'Women', ministries: 'Ministers', youth: 'Youth' }
-
 // GET /books?search=<text>&audience=all|general|women|ministries|youth
-// Server-side search + tab filter over audience-eligible books only.
-// Summary counts the whole eligible library, not the filtered view.
-// Tabs list only conferences applicable to the user (Women: female/admin).
+// ALL books in the admin DB, no audience eligibility and no limit.
+// Tab/search filter over that full set (General includes books with
+// missing/empty audiences). Summary counts every book. Tabs are always
+// All + General/Women/Ministers/Youth.
 booksRouter.get(
   '/',
   asyncHandler(async (req, res) => {
-    const eligible = {
-      $or: [
-        { audiences: { $in: eligibleAudiences(req.dbUser) } },
-        { audiences: { $exists: false } },
-        { audiences: [] },
-      ],
-    }
-    const [allEligible, progressDocs] = await Promise.all([
-      Book.find(eligible).select('id').lean(),
-      BookProgress.find({ user: req.user.id, completed: true }).select('bookId').lean(),
+    const [allBooks, progressDocs] = await Promise.all([
+      Book.find().sort({ custom: 1, title: 1 }).lean(),
+      BookProgress.find({ user: req.user.id, completed: true }).select('bookId completed').lean(),
     ])
-    const eligibleIds = new Set(allEligible.map((book) => book.id))
-    const summary = {
-      total: allEligible.length,
-      completed: progressDocs.filter((doc) => eligibleIds.has(doc.bookId)).length,
-    }
-    const tabs = [
-      { key: 'all', label: 'All' },
-      ...visibleConferenceKeys(req.dbUser).map((key) => ({ key, label: TAB_LABELS[key] })),
-    ]
-
-    const filter = { $and: [eligible] }
-    const audience = String(req.query.audience || 'all')
-    if (audience !== 'all') {
-      if (!tabs.some((tab) => tab.key === audience)) {
-        return res.json({ books: [], summary, tabs })
-      }
-      filter.$and.push(
-        audience === 'general'
-          ? { $or: [{ audiences: 'general' }, { audiences: { $exists: false } }, { audiences: [] }] }
-          : { audiences: audience },
-      )
-    }
-    const search = String(req.query.search || req.query.q || '').trim().slice(0, 100)
-    if (search) {
-      const safe = escapeRegExp(search)
-      filter.$and.push({
-        $or: [
-          { title: { $regex: safe, $options: 'i' } },
-          { author: { $regex: safe, $options: 'i' } },
-        ],
-      })
-    }
-    const books = await Book.find(filter).sort({ custom: 1, title: 1 }).lean()
-    res.json({ books: books.map(serializeBook), summary, tabs })
+    const summary = booksSummary(allBooks, progressDocs)
+    const books = filterBooks(allBooks, {
+      audience: String(req.query.audience || 'all'),
+      search: String(req.query.search || req.query.q || '').trim().slice(0, 100),
+    })
+    res.json({ books: books.map(serializeBook), summary, tabs: BOOK_TABS })
   }),
 )
 
@@ -115,7 +77,7 @@ booksRouter.get(
 booksRouter.get(
   '/:id/file',
   asyncHandler(async (req, res) => {
-    const book = await findBook(req.params.id, req)
+    const book = await findBook(req.params.id)
     if (!book.pdf || !book.fileId) throw notFound('This book has no uploaded PDF')
     const streamed = await streamPdf(book.fileId.toString(), req, res)
     if (!streamed) throw notFound('PDF file not found')
@@ -126,7 +88,7 @@ booksRouter.get(
 booksRouter.get(
   '/:id/pages',
   asyncHandler(async (req, res) => {
-    const book = await findBook(req.params.id, req)
+    const book = await findBook(req.params.id)
     if (!book.pdf || !book.fileId) throw notFound('This book has no uploaded PDF')
     const requested = Math.max(1, Number(req.query.page) || 1)
     const count = Math.min(20, Math.max(1, Number(req.query.count) || 1))
@@ -149,7 +111,7 @@ booksRouter.get(
 booksRouter.get(
   '/:id/content',
   asyncHandler(async (req, res) => {
-    const book = await findBook(req.params.id, req)
+    const book = await findBook(req.params.id)
     if (!book.content?.chapters?.length) throw notFound('Structured content has not been generated for this book yet')
     res.setHeader('Cache-Control', 'private, max-age=300')
     res.json({
@@ -226,7 +188,7 @@ function detectChapterHeadings(rows, bookTitle = '') {
 booksRouter.get(
   '/:id/chapters',
   asyncHandler(async (req, res) => {
-    const book = await findBook(req.params.id, req)
+    const book = await findBook(req.params.id)
     if (!book.pdf || !book.fileId) throw notFound('This book has no uploaded PDF')
 
     // Kick off (or join) the background indexer so chapter coverage keeps
@@ -272,7 +234,7 @@ booksRouter.get(
 booksRouter.get(
   '/:id/cover',
   asyncHandler(async (req, res) => {
-    const book = await findBook(req.params.id, req)
+    const book = await findBook(req.params.id)
     if (!book.coverFileId) throw notFound('This book has no cover image')
     const streamed = await streamImage(book.coverFileId.toString(), req, res)
     if (!streamed) throw notFound('Cover image not found')
@@ -282,7 +244,7 @@ booksRouter.get(
 booksRouter.get(
   '/:id/progress',
   asyncHandler(async (req, res) => {
-    await findBook(req.params.id, req)
+    await findBook(req.params.id)
     const doc = await findProgress(req, req.params.id)
     res.json(progressView(doc))
   }),
@@ -291,7 +253,7 @@ booksRouter.get(
 booksRouter.patch(
   '/:id/progress',
   asyncHandler(async (req, res) => {
-    await findBook(req.params.id, req)
+    await findBook(req.params.id)
     const doc = await findProgress(req, req.params.id, true)
 
     if (req.body.completed !== undefined) {
@@ -313,7 +275,7 @@ booksRouter.patch(
 booksRouter.post(
   '/:id/complete',
   asyncHandler(async (req, res) => {
-    await findBook(req.params.id, req)
+    await findBook(req.params.id)
     const doc = await findProgress(req, req.params.id, true)
     doc.completed = req.body.completed === undefined ? true : Boolean(req.body.completed)
     if (doc.completed) doc.percent = 100
@@ -326,7 +288,7 @@ booksRouter.post(
 booksRouter.get(
   '/:id/highlights',
   asyncHandler(async (req, res) => {
-    await findBook(req.params.id, req)
+    await findBook(req.params.id)
     const doc = await findProgress(req, req.params.id)
     res.json({ highlights: highlightView(doc) })
   }),
@@ -335,7 +297,7 @@ booksRouter.get(
 booksRouter.post(
   '/:id/highlights',
   asyncHandler(async (req, res) => {
-    await findBook(req.params.id, req)
+    await findBook(req.params.id)
     const quote = String(req.body.quote || '').trim()
     if (quote.length <= 3) throw badRequest('quote must be longer than 3 characters')
 
@@ -354,7 +316,7 @@ booksRouter.post(
 booksRouter.delete(
   '/:id/highlights/:index',
   asyncHandler(async (req, res) => {
-    await findBook(req.params.id, req)
+    await findBook(req.params.id)
     const doc = await findProgress(req, req.params.id)
     const index = Number(req.params.index)
     if (!Number.isInteger(index) || index < 0 || index >= (doc?.highlights.length || 0)) {
@@ -369,7 +331,7 @@ booksRouter.delete(
 booksRouter.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    const book = await findBook(req.params.id, req)
+    const book = await findBook(req.params.id)
     res.json({ book: serializeBook(book) })
   }),
 )

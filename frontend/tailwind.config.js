@@ -7,6 +7,7 @@ export default {
         bg: 'var(--bg)',
         surface: 'var(--surface)',
         soft: 'var(--soft)',
+        hover: 'var(--hover)',
         line: 'var(--line)',
         text: 'var(--text)',
         muted: 'var(--muted)',

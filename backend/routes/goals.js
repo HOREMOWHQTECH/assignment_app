@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { protect } from '../auth/index.js'
 import { computeReport, computeStreak } from '../lib/report.js'
 import { getConfig } from '../lib/config.js'
+import { goalMessage } from '../lib/kpi.js'
 import { visibleConferenceKeys } from '../lib/guards.js'
 import { asyncHandler, badRequest, forbidden } from '../lib/errors.js'
 import { events } from '../lib/validation.js'
@@ -39,9 +40,7 @@ goalsRouter.get(
       hero: {
         percent: report.heroPercent,
         belowGoal: report.heroPercent !== null && report.heroPercent < 50,
-        message: report.heroPercent === null
-          ? 'No conference target set yet'
-          : report.heroPercent < 50 ? 'Goal score below 50%' : 'Goal score on track',
+        message: goalMessage(report.heroPercent),
       },
       streak,
       conferences: report.conferences,

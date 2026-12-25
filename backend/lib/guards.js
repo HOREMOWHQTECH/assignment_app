@@ -68,16 +68,14 @@ export function targetPercent(logged, target) {
   return Math.min(100, Math.round(((Number(logged) || 0) / t) * 100))
 }
 
-// Hero aggregate across conferences that have a real target.
+// Hero aggregate: average of the conference percents that exist (a
+// conference percent is null when the Admin set no target for it).
 export function aggregatePercent(rows) {
-  const withTarget = (rows || []).filter((row) => (Number(row?.target) || 0) > 0)
-  if (!withTarget.length) return null
-  const target = withTarget.reduce((sum, row) => sum + Number(row.target), 0)
-  const logged = withTarget.reduce(
-    (sum, row) => sum + Math.min(Number(row.logged) || 0, Number(row.target)),
-    0,
-  )
-  return targetPercent(logged, target)
+  const percents = (rows || [])
+    .map((row) => row?.percent)
+    .filter((percent) => percent !== null && percent !== undefined && Number.isFinite(percent))
+  if (!percents.length) return null
+  return Math.round(percents.reduce((sum, percent) => sum + percent, 0) / percents.length)
 }
 
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype'])

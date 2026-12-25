@@ -10,7 +10,9 @@ import { PrayerSession } from '../schema/PrayerSession.js'
 import { Soul } from '../schema/Soul.js'
 import { User } from '../schema/User.js'
 import { getConfig } from './config.js'
-import { aggregatePercent, canAccessAudiences, targetPercent, visibleConferenceKeys } from './guards.js'
+import { targetPercent, visibleConferenceKeys } from './guards.js'
+import { computeConferenceKpis, effectiveTags, heroPercentFromConferences, parseDateBoundary } from './kpi.js'
+import { booksSummary } from './books.js'
 
 const DAYS = 365
 const LABELS = { general: 'General', women: 'Women', ministries: 'Ministers', youth: 'Youth' }
@@ -25,11 +27,7 @@ function grade(progress) {
   return 'Keep going'
 }
 
-function tagsOf(entry) {
-  if (Array.isArray(entry.audiences) && entry.audiences.length) return entry.audiences
-  if (Array.isArray(entry.events) && entry.events.length) return entry.events
-  return entry.audience ? [entry.audience] : []
-}
+const tagsOf = effectiveTags
 
 function matchesKey(list, key, filterKey) {
   return list.includes(key) && (!filterKey || list.includes(filterKey))
@@ -60,57 +58,10 @@ function creditedMinutes(entries, dailyTarget) {
   return credited
 }
 
-function parseDateBoundary(value, endOfDay = false) {
-  const text = String(value || '').trim()
-  if (!text) return null
-  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(text)
-  const iso = dateOnly ? `${text}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z` : text
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? null : date
-}
 
-function conferenceProgress({ eventTargets, eventKey, prayerRole, sessions }) {
-  const config = eventTargets?.[eventKey] || {}
-  const target = Math.max(0, Number(config[prayerRole]) || 0)
-
-  const start = parseDateBoundary(config.startDate)
-  const end = parseDateBoundary(config.endDate, true)
-  const now = Date.now()
-  const inWindow = (entry) => {
-    const date = new Date(entry.date)
-    if (Number.isNaN(date.getTime())) return false
-    if (start && date < start) return false
-    if (end && date > end) return false
-    return true
-  }
-
-  // Every prayer session counts toward each conference target inside its window.
-  const minutes = sessions.filter(inWindow).reduce((sum, entry) => sum + secondsOf(entry) / 60, 0)
-  const logged = Math.round(minutes)
-  const remaining = Math.max(0, target - logged)
-  const phase = end && now > end.getTime() ? 'ended' : start && now < start.getTime() ? 'upcoming' : 'active'
-
-  return {
-    key: eventKey,
-    label: LABELS[eventKey],
-    role: prayerRole,
-    target,
-    logged,
-    remaining,
-    percent: targetPercent(logged, target), // null when no target configured -> UI dash
-    completed: target > 0 && logged >= target,
-    startDate: config.startDate || '',
-    endDate: config.endDate || '',
-    startsInMs: start ? start.getTime() - now : null,
-    endsInMs: end ? end.getTime() - now : null,
-    phase,
-  }
-}
-
-function countByEvent(entries, _key, filterKey, getValue = () => 1) {
-  // Assignment logs count toward every conference target, regardless of the event tag chosen when logging.
+function countByEvent(entries, key, filterKey, getValue = () => 1) {
   return entries
-    .filter((entry) => !filterKey || tagsOf(entry).includes(filterKey))
+    .filter((entry) => matchesKey(tagsOf(entry), key, filterKey))
     .reduce((sum, entry) => sum + getValue(entry), 0)
 }
 
@@ -180,9 +131,8 @@ export async function computeReport(userId, filterKey = null) {
   }
   const totalChapters = bibleBooks.reduce((sum, book) => sum + book.chapters, 0)
 
-  const eligibleBooks = books.filter((book) => canAccessAudiences(user, book.audiences))
-  const realBookIds = new Set(eligibleBooks.map((book) => book.id))
-  const completed = bookDocs.filter((doc) => realBookIds.has(doc.bookId) && doc.completed).length
+  // Books: the whole admin DB counts for everyone, no audience eligibility.
+  const { total: totalBooks, completed } = booksSummary(books, bookDocs)
 
   const visibleEvents = visibleConferenceKeys(user)
   let msgLogged = 0
@@ -214,8 +164,20 @@ export async function computeReport(userId, filterKey = null) {
   )
   const prayLogged = filteredSessions.reduce((sum, session) => sum + secondsOf(session) / 60, 0)
   const prayCredited = creditedMinutes(filteredSessions, dailyPrayTarget)
-  const conferences = visibleEvents
-    .map((key) => conferenceProgress({ eventTargets, eventKey: key, prayerRole, sessions }))
+  // Conference KPI from ALL Admin target sources (prayer event-targets,
+  // message benchmarks, soul-targets, fasting-targets) — see lib/kpi.js.
+  const conferences = computeConferenceKpis({
+    visibleKeys: visibleEvents,
+    prayerRole,
+    eventTargets,
+    benchmarks,
+    soulTargets,
+    fastingTargets,
+    sessions,
+    messages,
+    souls,
+    fasts,
+  })
   const conference = conferences.find((entry) => entry.key === user?.event) || conferences[0] || null
 
   const monthStart = new Date()
@@ -228,7 +190,7 @@ export async function computeReport(userId, filterKey = null) {
   let fastLogged = 0
   let fastTarget = 0
   const fastingRows = visibleEvents.map((key) => {
-    const logged = countByEvent(monthFasts, key, null)
+    const logged = countByEvent(monthFasts, key, filterKey)
     const target = fastingTargets?.[key] || 0
     fastLogged += logged
     fastTarget += target
@@ -245,10 +207,10 @@ export async function computeReport(userId, filterKey = null) {
     },
     {
       name: 'Books',
-      detail: `${completed}/${eligibleBooks.length} books completed`,
-      pct: pct(completed, eligibleBooks.length),
+      detail: `${completed}/${totalBooks} books completed`,
+      pct: pct(completed, totalBooks),
       done: completed,
-      target: eligibleBooks.length,
+      target: totalBooks,
     },
     {
       name: 'Messages',
@@ -328,12 +290,18 @@ export async function computeReport(userId, filterKey = null) {
   const isLeader = ['leader', 'overseer', 'admin'].includes(user?.role)
   const commentaryEntries = messages.filter(inPeriod)
   const soulEntries = taggedInPeriod(souls)
-  const fastingEntries = periodStart || periodEnd ? taggedInPeriod(fasts) : monthFasts
+  const fastingEntries = periodStart || periodEnd
+    ? taggedInPeriod(fasts)
+    : monthFasts.filter((entry) => tagsOf(entry).includes(selectedKey))
+  // Assignment rows mirror the selected conference's KPI components, so
+  // Prayers shows prayer minutes (not the KPI logged/target sums).
+  const componentOf = (key) =>
+    selectedConference?.components?.find((entry) => entry.key === key) || { logged: 0, target: 0 }
   const assignments = [
     assignment({
       key: 'prayers', label: 'Prayers', path: '/prayer-fasting',
-      logged: selectedConference?.logged || 0,
-      target: selectedConference?.target || 0,
+      logged: componentOf('prayers').logged,
+      target: componentOf('prayers').target,
       unit: 'minutes',
       lastLoggedAt: lastAt(sessions.filter(inPeriod)),
     }),
@@ -344,28 +312,28 @@ export async function computeReport(userId, filterKey = null) {
     }),
     ...(isLeader ? [assignment({
       key: 'commentary', label: 'Commentary (leaders)', path: '/commentaries',
-      logged: commentaryEntries.length,
-      target: benchmarks?.[selectedKey] || 0,
+      logged: componentOf('messages').logged,
+      target: componentOf('messages').target,
       unit: 'messages',
       lastLoggedAt: lastAt(commentaryEntries),
     })] : []),
     assignment({
       key: 'soul-winning', label: 'Soul Winning', path: '/soul-winning',
-      logged: soulEntries.length,
-      target: soulTargets?.[selectedKey] || 0,
+      logged: componentOf('souls').logged,
+      target: componentOf('souls').target,
       unit: 'souls',
       lastLoggedAt: lastAt(soulEntries),
     }),
     assignment({
       key: 'fasting', label: 'Fasting', path: '/prayer-fasting',
-      logged: fastingEntries.length,
-      target: fastingTargets?.[selectedKey] || 0,
+      logged: componentOf('fasting').logged,
+      target: componentOf('fasting').target,
       unit: 'days',
       lastLoggedAt: lastAt(fastingEntries),
     }),
     assignment({
       key: 'book-reading', label: 'Book Reading', path: '/books',
-      logged: completed, target: eligibleBooks.length, unit: 'books',
+      logged: completed, target: totalBooks, unit: 'books',
       lastLoggedAt: bookDocs.length
         ? new Date(Math.max(...bookDocs.map((d) => Number(d.lastRead) || 0))).toISOString()
         : null,
@@ -376,8 +344,8 @@ export async function computeReport(userId, filterKey = null) {
     categories,
     conference,
     conferences,
-    // Hero ring: aggregate of visible conferences with a configured target.
-    heroPercent: aggregatePercent(conferences),
+    // Hero ring: average of visible conference percents (null if none).
+    heroPercent: heroPercentFromConferences(conferences),
     assignments,
     selectedConference: selectedKey,
     overall,

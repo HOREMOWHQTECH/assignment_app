@@ -28,7 +28,7 @@ function HeroRing({ percent }) {
       className="dash-ring"
       role="img"
       aria-label={percent === null || percent === undefined
-        ? 'No conference target set yet'
+        ? 'Conference progress'
         : `${percent}% of conference target`}
     >
       <svg viewBox="0 0 120 120" aria-hidden="true">
@@ -60,8 +60,12 @@ export default function Dashboard() {
   }, [filters, selection])
 
   const user = data?.user
+  // No role label for members in the name area — just chapter/zone.
+  const roleLabel = user && user.roleKey !== 'member' && !/^general (member|membership)$/i.test(user.role || '')
+    ? user.role
+    : ''
   const subtitle = user
-    ? [user.role, withSuffix(user.chapter, 'Chapter'), withSuffix(user.zone, 'Zone')]
+    ? [roleLabel, withSuffix(user.chapter, 'Chapter'), withSuffix(user.zone, 'Zone')]
       .filter(Boolean)
       .join(', ')
     : ''
@@ -124,9 +128,11 @@ export default function Dashboard() {
               <div className="dash-hero-text">
                 <h1>{user.name}</h1>
                 {subtitle && <p className="dash-hero-sub">{subtitle}</p>}
-                <p className={`dash-hero-goal${data.goal.belowGoal ? ' below' : ''}`}>
-                  {data.goal.message}
-                </p>
+                {percent !== null && data.goal.message && (
+                  <p className={`dash-hero-goal${data.goal.belowGoal ? ' below' : ''}`}>
+                    {data.goal.message}
+                  </p>
+                )}
               </div>
             </section>
 
@@ -150,6 +156,9 @@ export default function Dashboard() {
                     </strong>
                   </span>
                   <span className="dash-conference-label">{conference.label}</span>
+                  <span className="dash-conference-detail">
+                    {conference.logged}/{conference.target} · {conference.remaining} to go
+                  </span>
                   <span className="dash-track" aria-hidden="true">
                     <i style={{ width: `${conference.percent || 0}%` }} />
                   </span>

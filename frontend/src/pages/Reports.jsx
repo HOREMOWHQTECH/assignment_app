@@ -125,7 +125,7 @@ export default function Reports() {
 
           {conferences.length > 0 && (
             <div className="report-cat">
-              <div className="report-cat-top"><strong>Conference Prayer Goals</strong></div>
+              <div className="report-cat-top"><strong>Conference Goals</strong></div>
               <div className="report-rows">
                 {conferences.map((c) => (
                   <div className="report-row" key={c.key} style={{ alignItems: 'flex-start' }}>
@@ -133,7 +133,7 @@ export default function Reports() {
                       {c.label} ({c.role === 'leaders' ? 'leader' : 'member'})
                       {(c.startDate || c.endDate) && <span style={{ display: 'block', color: 'var(--muted)', fontSize: 12 }}>{c.startDate || '—'} to {c.endDate || '—'}</span>}
                     </span>
-                    <span className="report-row-val">{fmtHours(c.logged || 0)} / {fmtHours(c.target || 0)} · {pctText(c.percent)}</span>
+                    <span className="report-row-val">{c.logged || 0}/{c.target || 0} · {c.remaining || 0} to go · {pctText(c.percent)}</span>
                   </div>
                 ))}
               </div>

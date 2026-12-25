@@ -15,7 +15,8 @@ export const SOUL_TARGETS = { ...ZERO_TARGETS }
 
 export const PRAYER_TARGETS = { leaders: 0, members: 0 }
 
-export const FASTING_TARGETS = { general: 2, women: 2, ministries: 2, youth: 2 }
+// No invented targets: every default is 0 until an Admin sets it.
+export const FASTING_TARGETS = { ...ZERO_TARGETS }
 
 export const EVENT_TARGETS = {
   general: { startDate: '', endDate: '', leaders: 0, members: 0 },
