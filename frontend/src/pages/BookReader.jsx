@@ -1423,6 +1423,20 @@ export default function BookReader() {
     return null
   }, [cleanedChapters, saved.page])
 
+  // Default to the original PDF formatting; the cleaned text view is an
+  // explicit toggle (persisted per device).
+  const [viewMode, setViewMode] = useState(() => {
+    try {
+      return window.localStorage.getItem('horemow-book-view') === 'text' ? 'text' : 'original'
+    } catch {
+      return 'original'
+    }
+  })
+  const switchViewMode = useCallback((mode) => {
+    setViewMode(mode)
+    try { window.localStorage.setItem('horemow-book-view', mode) } catch { /* private mode */ }
+  }, [])
+
   const handleContentBlockChange = useCallback(
     ({ chapterId, blockIndex, srcPage }) => {
       if (isStandaloneSample || !bookId || !cleanedChapters || !srcPage) return
@@ -1504,7 +1518,7 @@ export default function BookReader() {
   const readerNode = (
     <>
       {syncError && <p className="form-error mb-2">{syncError}</p>}
-      {cleanedChapters ? (
+      {cleanedChapters && viewMode === 'text' ? (
         <PhysicalBookReader
           key={`${bookId}-cleaned`}
           book={{ ...book, chapters: cleanedChapters }}
@@ -1518,11 +1532,12 @@ export default function BookReader() {
           headerActions={
             <>
               {focusMode && <PageActions />}
+              <button className="btn ghost sm" type="button" onClick={() => switchViewMode('original')}>Original PDF</button>
               {completionControl}
             </>
           }
         />
-      ) : book.pdf && contentQuery.isLoading ? (
+      ) : book.pdf && contentQuery.isLoading && viewMode === 'text' ? (
         <PhysicalBookReader
           key={`loading-content-${bookId}`}
           book={{ id: bookId, title: 'Opening book…', author: '', chapters: [] }}
@@ -1538,6 +1553,9 @@ export default function BookReader() {
             </Link>
             <div className="flex items-center gap-2">
               <span className="text-sm text-[var(--muted)]">{book.title}</span>
+              {cleanedChapters && (
+                <button className="btn ghost sm" type="button" onClick={() => switchViewMode('text')}>Text view</button>
+              )}
               <button className="btn ghost sm" type="button" onClick={() => setFocusMode(true)}>Focus Mode</button>
               {completionControl}
             </div>
