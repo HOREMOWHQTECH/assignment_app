@@ -20,7 +20,11 @@ export function useOfflineSubmissions() {
 export function useSubmitOffline() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (formData) => apiForm('/overseer/offline-submissions', formData),
+    mutationFn: (formData) => apiForm('/overseer/offline-submissions', formData, {
+      headers: {
+        'Idempotency-Key': `offline-${formData.get('memberId') || ''}-${formData.get('month') || ''}`,
+      },
+    }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['overseer', 'members'] })
       queryClient.invalidateQueries({ queryKey: ['overseer', 'offline-submissions'] })

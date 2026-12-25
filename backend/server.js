@@ -9,6 +9,8 @@ import { seedDatabase } from './scripts/seed.js'
 import { BookPage } from './schema/BookPage.js'
 import { CommentaryPage } from './schema/CommentaryPage.js'
 import { PasswordResetToken } from './schema/PasswordResetToken.js'
+import { OfflineSubmission } from './schema/OfflineSubmission.js'
+import { rateLimit, securityHeaders } from './lib/http-guards.js'
 
 import { adminRouter } from './routes/admin.js'
 import { overseerRouter } from './routes/overseer.js'
@@ -33,16 +35,20 @@ const allowedOrigins = env.clientOrigin.split(',').map((origin) => origin.trim()
 
 app.set('trust proxy', 1)
 app.disable('x-powered-by')
+app.use(securityHeaders)
+// Exact origin allowlist only. A wildcard never reflects with credentials
+// (production boot already rejects CLIENT_ORIGIN=*).
 app.use(cors({
-  origin: allowedOrigins.includes('*') ? true : allowedOrigins,
+  origin: allowedOrigins.filter((origin) => origin !== '*'),
   credentials: true,
   // PDF.js range loading (web book reader) needs to read range metadata
   // cross-origin, and its requests carry Authorization + Range headers.
-  allowedHeaders: ['Content-Type', 'Authorization', 'Range'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'Range', 'Idempotency-Key'],
   exposedHeaders: ['Content-Range', 'Content-Length', 'Accept-Ranges'],
 }))
 app.use(express.json({ limit: '2mb' }))
-app.use(express.urlencoded({ extended: true }))
+app.use(express.urlencoded({ extended: true, limit: '2mb' }))
+app.use('/api', rateLimit({ windowMs: 15 * 60 * 1000, max: 600, keyPrefix: 'api' }))
 
 function healthCheck(_req, res) {
   res.json({
@@ -89,6 +95,7 @@ async function start() {
   await BookPage.init()
   await CommentaryPage.init()
   await PasswordResetToken.init()
+  await OfflineSubmission.init()
 
   const server = app.listen(env.port, () => {
     console.log(`HOREMOW API listening on http://localhost:${env.port}/api`)

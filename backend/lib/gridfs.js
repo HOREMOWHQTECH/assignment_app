@@ -78,8 +78,12 @@ async function streamFile(id, req, res, fallback = {}) {
   const start = range ? range.start : 0
   const end = range ? range.end : size - 1
 
-  res.setHeader('Content-Type', meta.contentType || fallback.contentType || 'application/octet-stream')
-  res.setHeader('Content-Disposition', `inline; filename="${filename}"`)
+  const SAFE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif']
+  const storedType = meta.contentType || fallback.contentType || ''
+  const contentType = SAFE_TYPES.includes(storedType) ? storedType : 'application/octet-stream'
+  res.setHeader('Content-Type', contentType)
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Content-Disposition', `${contentType === 'application/octet-stream' ? 'attachment' : 'inline'}; filename="${filename}"`)
   res.setHeader('Accept-Ranges', 'bytes')
   res.setHeader('Cache-Control', 'private, max-age=0, must-revalidate')
   res.setHeader('Content-Length', Math.max(0, end - start + 1))

@@ -6,6 +6,16 @@ import { asyncHandler, badRequest, notFound } from '../lib/errors.js'
 import { streamPdf } from '../lib/gridfs.js'
 import { getCachedPagesWindow } from '../lib/pdf-cache.js'
 import { serializeCommentary } from '../lib/serialize.js'
+import { canAccessAudiences, eligibleAudiences } from '../lib/guards.js'
+
+async function findCommentary(req, lean = false) {
+  const query = Commentary.findOne({ id: req.params.id })
+  const commentary = lean ? await query.lean() : await query
+  if (!commentary || !canAccessAudiences(req.dbUser, commentary.audiences)) {
+    throw notFound('Commentary not found')
+  }
+  return commentary
+}
 
 export const commentariesRouter = Router()
 commentariesRouter.use(protect)
@@ -32,8 +42,14 @@ function snippet(text, query) {
 
 commentariesRouter.get(
   '/',
-  asyncHandler(async (_req, res) => {
-    const commentaries = await Commentary.find().sort({ custom: 1, title: 1 }).lean()
+  asyncHandler(async (req, res) => {
+    const commentaries = await Commentary.find({
+      $or: [
+        { audiences: { $in: eligibleAudiences(req.dbUser) } },
+        { audiences: { $exists: false } },
+        { audiences: [] },
+      ],
+    }).sort({ custom: 1, title: 1 }).lean()
     res.json({ commentaries: commentaries.map(serializeCommentary) })
   }),
 )
@@ -61,7 +77,7 @@ commentariesRouter.get(
     const results = pages
       .map((page) => {
         const commentary = byId.get(page.commentaryId)
-        if (!commentary) return null
+        if (!commentary || !canAccessAudiences(req.dbUser, commentary.audiences)) return null
         return {
           commentaryId: commentary.id,
           title: commentary.title,
@@ -79,8 +95,7 @@ commentariesRouter.get(
 commentariesRouter.get(
   '/:id/file',
   asyncHandler(async (req, res) => {
-    const commentary = await Commentary.findOne({ id: req.params.id })
-    if (!commentary) throw notFound('Commentary not found')
+    const commentary = await findCommentary(req)
     if (!commentary.pdf || !commentary.fileId) throw notFound('This commentary has no uploaded PDF')
     const streamed = await streamPdf(commentary.fileId.toString(), req, res)
     if (!streamed) throw notFound('PDF file not found')
@@ -91,8 +106,7 @@ commentariesRouter.get(
 commentariesRouter.get(
   '/:id/pages',
   asyncHandler(async (req, res) => {
-    const commentary = await Commentary.findOne({ id: req.params.id }).lean()
-    if (!commentary) throw notFound('Commentary not found')
+    const commentary = await findCommentary(req, true)
     if (!commentary.pdf || !commentary.fileId) throw notFound('This commentary has no uploaded PDF')
     const requested = Math.max(1, Number(req.query.page) || 1)
     const count = Math.min(20, Math.max(1, Number(req.query.count) || 1))
@@ -113,8 +127,7 @@ commentariesRouter.get(
 commentariesRouter.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    const commentary = await Commentary.findOne({ id: req.params.id })
-    if (!commentary) throw notFound('Commentary not found')
+    const commentary = await findCommentary(req)
     res.json({ commentary: serializeCommentary(commentary) })
   }),
 )

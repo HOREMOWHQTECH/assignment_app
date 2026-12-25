@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, apiBlob } from './client.js'
+import { api, apiBlob, enc} from './client.js'
 
 export function bookStats(progress, books = []) {
   let completed = 0
@@ -21,6 +21,20 @@ export function useBooksQuery() {
     queryFn: async () => (await api('/books')).books,
     staleTime: CATALOG_STALE_TIME_MS,
     gcTime: CATALOG_GC_TIME_MS,
+  })
+}
+
+// Library screen: server-side search + audience tab, summary and tabs
+// (Women tab only when applicable to the signed-in user).
+export function useBooksLibrary({ search = '', audience = 'all' } = {}) {
+  const params = new URLSearchParams()
+  if (search.trim()) params.set('search', search.trim())
+  if (audience && audience !== 'all') params.set('audience', audience)
+  const query = params.toString()
+  return useQuery({
+    queryKey: ['books', 'library', search.trim(), audience],
+    queryFn: () => api(`/books${query ? `?${query}` : ''}`),
+    staleTime: 30_000,
   })
 }
 
@@ -63,8 +77,8 @@ export function useBookCovers(books) {
 export function useBookContent(bookId) {
   return useQuery({
     queryKey: ['books', bookId, 'content'],
-    queryFn: async () => (await api(`/books/${bookId}/content`)),
-    enabled: Boolean(bookId) && bookId !== 'sample',
+    queryFn: async () => (await api(`/books/${enc(bookId)}/content`)),
+    enabled: Boolean(bookId),
     staleTime: 30 * 60_000,
     gcTime: 60 * 60_000,
     retry: false,
@@ -79,7 +93,7 @@ export function useBookProgress() {
   })
 
   const updateMutation = useMutation({
-    mutationFn: ({ bookId, patch }) => api(`/books/${bookId}/progress`, {
+    mutationFn: ({ bookId, patch }) => api(`/books/${enc(bookId)}/progress`, {
       method: 'PATCH',
       body: patch,
     }),
@@ -89,7 +103,7 @@ export function useBookProgress() {
     },
   })
   const completeMutation = useMutation({
-    mutationFn: ({ bookId, completed }) => api(`/books/${bookId}/complete`, {
+    mutationFn: ({ bookId, completed }) => api(`/books/${enc(bookId)}/complete`, {
       method: 'POST',
       body: { completed },
     }),
@@ -122,16 +136,16 @@ export function useHighlights(bookId) {
   const queryKey = ['books', bookId, 'highlights']
   const query = useQuery({
     queryKey,
-    queryFn: async () => (await api(`/books/${bookId}/highlights`)).highlights,
+    queryFn: async () => (await api(`/books/${enc(bookId)}/highlights`)).highlights,
     enabled: Boolean(bookId),
   })
 
   const addMutation = useMutation({
-    mutationFn: (highlight) => api(`/books/${bookId}/highlights`, { method: 'POST', body: highlight }),
+    mutationFn: (highlight) => api(`/books/${enc(bookId)}/highlights`, { method: 'POST', body: highlight }),
     onSuccess: (data) => queryClient.setQueryData(queryKey, data.highlights),
   })
   const removeMutation = useMutation({
-    mutationFn: (index) => api(`/books/${bookId}/highlights/${index}`, { method: 'DELETE' }),
+    mutationFn: (index) => api(`/books/${enc(bookId)}/highlights/${enc(index)}`, { method: 'DELETE' }),
     onSuccess: (data) => queryClient.setQueryData(queryKey, data.highlights),
   })
 

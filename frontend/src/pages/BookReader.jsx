@@ -10,7 +10,7 @@ import SpeechBar from '../components/SpeechBar.jsx'
 import { BOOK_THEMES } from '../components/Page.jsx'
 import { usePagination, PAGE_CLASSES, PAGE_PAD } from '../hooks/usePagination.js'
 import { useSpeechReader } from '../hooks/useSpeechReader.js'
-import { blocksToSpeechText, normalizeServerPageToChapter, SAMPLE_BOOK } from '../data/bookData.js'
+import { blocksToSpeechText, normalizeServerPageToChapter } from '../data/bookData.js'
 import { useBooksQuery, useBookProgress, useHighlights, useBookContent } from '../api/books.js'
 import { api, errorMessage } from '../api/client.js'
 import { useAuth } from '../auth/AuthContext.jsx'
@@ -244,13 +244,13 @@ function PageFace({
  * and a sticky Previous / Next bar — with a real 3D page-flip on every turn.
  *
  * Two content modes:
- * 1) Structured chapter books (SAMPLE_BOOK) — client-side DOM-measured
+ * 1) Structured chapter books (cleaned server content) — client-side DOM-measured
  *    pagination via usePagination sized to the reading column.
  * 2) Backend PDF books (`/books/:id/pages`) — server-extracted page text,
  *    same windowed TanStack Query pipeline the commentaries use.
  */
 export function PhysicalBookReader({
-  book = SAMPLE_BOOK,
+  book = { id: '', title: 'Book', author: '', chapters: [] },
   endpoint = null,
   initialRemotePage = 1,
   onRemotePageChange,
@@ -265,7 +265,7 @@ export function PhysicalBookReader({
 }) {
   const queryClient = useQueryClient()
   const isRemoteMode = Boolean(endpoint)
-  const bookId = book?.id || 'sample'
+  const bookId = book?.id || ''
   const bookTitle = book?.title || 'Book'
   const lang = book?.lang || 'en'
 
@@ -470,7 +470,7 @@ export function PhysicalBookReader({
   const remoteChaptersQuery = useQuery({
     queryKey: ['book-reader-chapters', bookId],
     queryFn: () => api(`/books/${bookId}/chapters`),
-    enabled: isRemoteMode && bookId !== 'sample' && Boolean(bookId),
+    enabled: isRemoteMode && Boolean(bookId),
     staleTime: 60_000,
   })
   const remoteChapters = useMemo(() => {
@@ -547,7 +547,7 @@ export function PhysicalBookReader({
   }, [bookId, isRemoteMode, remoteTotalPages, shownPage])
 
   // ---------------------------------------------------------------------------
-  // Highlights: API-backed for library books, localStorage for the sample book
+  // Highlights: API-backed for PDF books, device-local for cleaned-text mode
   // ---------------------------------------------------------------------------
   const highlightsApi = useHighlights(isRemoteMode ? bookId : null)
   const [localHighlights, setLocalHighlights] = useState(() => readLocalHighlights(bookId))
@@ -658,7 +658,7 @@ export function PhysicalBookReader({
         const num = Number(key)
         const entry = remoteEntryFor(num)
         // Structure the extracted PDF text into typed blocks so headings,
-        // quotes and front matter render bold/organized like the sample book.
+        // quotes and front matter render bold/organized.
         const remoteChapter = entry?.text
           ? normalizeServerPageToChapter(entry, bookTitle, runningHeads)[0]
           : null
@@ -1345,13 +1345,12 @@ export function PhysicalBookReader({
 
 /**
  * Route-aware BookReader page.
- * - `/reader` or `/books/sample`: opens the standalone physical reader with SAMPLE_BOOK.
- * - `/books/:bookId`: opens the selected HOREMOW library book inside AppShell (with Focus Mode).
+ * - `/books/:bookId`: opens the selected real HOREMOW library book.
+ *   No sample/fallback book exists; missing or file-less books say so.
  */
 export default function BookReader() {
   const { bookId } = useParams()
   const { isAuthenticated } = useAuth()
-  const isStandaloneSample = !bookId || bookId === 'sample'
   const [focusMode, setFocusMode] = useState(false)
 
   useEffect(() => {
@@ -1370,31 +1369,26 @@ export default function BookReader() {
 
   const booksQuery = useBooksQuery()
   const allBooks = booksQuery.data || []
-  const book = isStandaloneSample ? SAMPLE_BOOK : allBooks.find((b) => b.id === bookId)
+  const book = allBooks.find((b) => b.id === bookId)
   const { progress, update, markCompleted } = useBookProgress()
-  const saved = (!isStandaloneSample && progress[bookId]) || {}
+  const saved = progress[bookId] || {}
   const [syncError, setSyncError] = useState('')
 
-  // Keep every hook above the route branches below.
-  const fallbackSampleBook = useMemo(
-    () => (book && !book.pdf ? { ...SAMPLE_BOOK, title: book.title, author: book.author, id: book.id } : null),
-    [book],
-  )
 
   const handleRemotePageChange = useCallback(
     (page, total) => {
-      if (isStandaloneSample || !bookId) return
+      if (!bookId) return
       const percent = total ? Math.min(100, Math.round((page / total) * 100)) : undefined
       update(bookId, { page, ...(percent !== undefined ? { percent } : {}) }).catch((err) => {
         setSyncError(errorMessage(err))
       })
     },
-    [bookId, isStandaloneSample, update],
+    [bookId, update],
   )
 
   // Cleaned structured content (backend cleaner). When present, the book
   // reads as a continuous measured-pagination stream of blocks.
-  const contentQuery = useBookContent(isStandaloneSample ? null : bookId)
+  const contentQuery = useBookContent(bookId)
   const cleanedChapters = useMemo(() => {
     const chapters = contentQuery.data?.chapters
     if (!Array.isArray(chapters) || !chapters.length) return null
@@ -1439,7 +1433,7 @@ export default function BookReader() {
 
   const handleContentBlockChange = useCallback(
     ({ chapterId, blockIndex, srcPage }) => {
-      if (isStandaloneSample || !bookId || !cleanedChapters || !srcPage) return
+      if (!bookId || !cleanedChapters || !srcPage) return
       let global = 0
       for (const ch of cleanedChapters) {
         if (ch.id === chapterId) { global += blockIndex; break }
@@ -1450,23 +1444,8 @@ export default function BookReader() {
         setSyncError(errorMessage(err))
       })
     },
-    [bookId, cleanedChapters, cleanedTotalBlocks, isStandaloneSample, update],
+    [bookId, cleanedChapters, cleanedTotalBlocks, update],
   )
-
-  // Standalone sample book preview (/reader or /books/sample)
-  if (isStandaloneSample) {
-    const sampleReader = (
-      <PhysicalBookReader
-        book={SAMPLE_BOOK}
-        focusMode={focusMode}
-        onToggleFocusMode={() => setFocusMode((current) => !current)}
-        backTo={isAuthenticated ? '/books' : null}
-        backLabel="Back to Library"
-        headerActions={<PageActions />}
-      />
-    )
-    return <AppShell><main className="max-w-7xl mx-auto pb-4">{sampleReader}</main></AppShell>
-  }
 
   if (booksQuery.isLoading && !book) {
     return (
@@ -1494,7 +1473,6 @@ export default function BookReader() {
           {booksQuery.isError && <p className="sub mb-4">{errorMessage(booksQuery.error)}</p>}
           <div className="flex flex-wrap gap-3">
             <Link className="btn pri" to="/books">Back to books</Link>
-            <Link className="btn out" to="/reader">Open Sample Physical Reader</Link>
           </div>
         </main>
       </AppShell>
@@ -1571,23 +1549,17 @@ export default function BookReader() {
           />
         </>
       ) : (
-        <PhysicalBookReader
-          key={bookId}
-          book={fallbackSampleBook}
-          endpoint={null}
-          initialRemotePage={Math.max(1, Number(saved.page) || 1)}
-          onRemotePageChange={handleRemotePageChange}
-          backTo="/books"
-          backLabel="Library"
-          focusMode={focusMode}
-          onToggleFocusMode={() => setFocusMode((f) => !f)}
-          headerActions={
-            <>
-              {focusMode && <PageActions />}
-              {completionControl}
-            </>
-          }
-        />
+        <section className="card" style={{ marginTop: 16 }}>
+          <h2>{book.title}</h2>
+          <p className="sub">
+            No readable file has been uploaded for this book yet, so there is
+            nothing to open. An admin can add the PDF from the Admin page.
+          </p>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
+            <Link className="btn pri" to="/books">Back to books</Link>
+            {completionControl}
+          </div>
+        </section>
       )}
     </>
   )

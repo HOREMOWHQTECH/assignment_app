@@ -115,7 +115,11 @@ Reports are computed server-side: `GET /reports/summary` returns the aggregated 
 
 ## Local storage
 
-Only device preferences and the auth token are kept in `localStorage` (`horemow-theme`, `horemow-token`). All assignment data lives in MongoDB. The Settings page can export a JSON snapshot of the server data.
+Only device preferences are kept in `localStorage` (`horemow-theme` and reader prefs). The auth token lives in `sessionStorage`, is refreshed by rotation before expiry, and logout clears service-worker caches and unregisters web push. All assignment data lives in MongoDB. The Settings page can export a JSON snapshot of the server data.
+
+## Dashboard & contract
+
+The dashboard (mobile-first, floating bottom nav Home/Books/mic/Messages/Settings) is driven entirely by `GET /api/dashboard` — see [`docs/API_CONTRACT.md`](./docs/API_CONTRACT.md) (shared with mobile) and [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md) for clean-install verification (`npm --prefix backend ci && npm --prefix frontend ci && npm test && npm run build`).
 
 ## Events / audiences
 

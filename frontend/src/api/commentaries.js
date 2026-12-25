@@ -1,5 +1,5 @@
 ﻿import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, apiForm } from './client.js'
+import { api, apiForm, enc} from './client.js'
 
 const KEY = ['commentaries']
 const CATALOG_STALE_TIME_MS = 5 * 60_000
@@ -48,7 +48,7 @@ export function useAdminCommentaries() {
   })
 
   const removeMutation = useMutation({
-    mutationFn: (id) => api(`/admin/commentaries/${id}`, { method: 'DELETE' }),
+    mutationFn: (id) => api(`/admin/commentaries/${enc(id)}`, { method: 'DELETE' }),
     onSuccess: invalidate,
   })
 

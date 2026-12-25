@@ -1,4 +1,10 @@
+// API client. Token lives in sessionStorage (cleared when the tab/browser
+// closes), is refreshed by rotation before expiry, and every request has a
+// timeout. Caller headers can never override Authorization/Content-Type.
+
 const TOKEN_KEY = 'horemow-token'
+const DEFAULT_TIMEOUT_MS = 30_000
+const REFRESH_WHEN_MS = 10 * 60 * 1000
 
 export class ApiError extends Error {
   constructor(message, status, data) {
@@ -10,97 +16,157 @@ export class ApiError extends Error {
 }
 
 export function getToken() {
-  return window.localStorage.getItem(TOKEN_KEY)
+  try {
+    // One-time cleanup of the old localStorage token (forces re-login).
+    window.localStorage.removeItem(TOKEN_KEY)
+    return window.sessionStorage.getItem(TOKEN_KEY)
+  } catch {
+    return null
+  }
 }
 
 export function setToken(token) {
-  if (token) window.localStorage.setItem(TOKEN_KEY, token)
-  else window.localStorage.removeItem(TOKEN_KEY)
+  try {
+    if (token) window.sessionStorage.setItem(TOKEN_KEY, token)
+    else window.sessionStorage.removeItem(TOKEN_KEY)
+    window.localStorage.removeItem(TOKEN_KEY)
+  } catch { /* private mode */ }
 }
 
 export function clearToken() {
   setToken(null)
 }
 
+export const enc = (value) => encodeURIComponent(String(value))
+
+function tokenExpiryMs(token) {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
+    return payload.exp ? payload.exp * 1000 : 0
+  } catch {
+    return 0
+  }
+}
+
+function apiBase() {
+  const base = String(API_BASE_URL || '').replace(/\/$/, '')
+  const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(base)
+  if (window.location.protocol === 'https:' && base.startsWith('http://') && !isLocal) {
+    throw new ApiError('The API address is not secure (https required).', 0)
+  }
+  return base
+}
+
 async function parseResponse(response) {
   const contentType = response.headers.get('content-type') || ''
+  const text = await response.text().catch(() => '')
+  if (!text) return {}
   if (contentType.includes('application/json')) {
-    return response.json()
+    try {
+      return JSON.parse(text)
+    } catch {
+      return { message: 'The server sent an unreadable response.' }
+    }
   }
-  const text = await response.text()
-  return text ? { message: text } : {}
+  return { message: text.slice(0, 300) }
 }
 
-export async function api(path, { method = 'GET', body, signal, headers = {} } = {}) {
-  const token = getToken()
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method,
-    signal,
-    headers: {
-      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...headers,
-    },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-  })
+function safeMessage(data, fallback) {
+  const message = typeof data?.message === 'string' ? data.message.trim() : ''
+  if (!message || /<[^>]+>/.test(message)) return fallback
+  return message.slice(0, 300)
+}
 
+function withTimeout(signal, timeoutMs) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs)
+  if (signal) {
+    if (signal.aborted) controller.abort(signal.reason)
+    else signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true })
+  }
+  return { signal: controller.signal, done: () => clearTimeout(timer) }
+}
+
+let refreshPromise = null
+async function refreshTokenIfNeeded(path) {
+  const token = getToken()
+  if (!token || path.startsWith('/auth/')) return
+  const expiresAt = tokenExpiryMs(token)
+  if (!expiresAt || expiresAt - Date.now() > REFRESH_WHEN_MS) return
+  if (!refreshPromise) {
+    refreshPromise = fetch(`${apiBase()}/auth/refresh`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (response) => {
+        const data = await parseResponse(response)
+        if (response.ok && data.token) setToken(data.token)
+        else if (response.status === 401) clearToken()
+      })
+      .catch(() => {})
+      .finally(() => { refreshPromise = null })
+  }
+  await refreshPromise
+}
+
+async function request(path, { method = 'GET', body, formData, signal, headers = {}, timeoutMs = DEFAULT_TIMEOUT_MS, blob = false } = {}) {
+  await refreshTokenIfNeeded(path)
+  const token = getToken()
+  const safeHeaders = {}
+  for (const [key, value] of Object.entries(headers)) {
+    if (!['authorization', 'content-type'].includes(key.toLowerCase())) safeHeaders[key] = value
+  }
+  const timed = withTimeout(signal, timeoutMs)
+  let response
+  try {
+    response = await fetch(`${apiBase()}${path}`, {
+      method,
+      signal: timed.signal,
+      headers: {
+        ...safeHeaders,
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(formData ? { body: formData } : {}),
+    })
+  } catch (error) {
+    if (error?.name === 'AbortError' && !signal?.aborted) {
+      throw new ApiError('The request timed out. Check your connection and try again.', 0)
+    }
+    throw error
+  } finally {
+    timed.done()
+  }
+
+  if (blob && response.ok) return response
   const data = await parseResponse(response)
   if (!response.ok) {
     if (response.status === 401 && token) clearToken()
-    throw new ApiError(data?.message || `Request failed (${response.status})`, response.status, data)
+    throw new ApiError(safeMessage(data, `Request failed (${response.status})`), response.status, data)
   }
   return data
 }
 
-export async function apiForm(path, formData, { method = 'POST', signal } = {}) {
-  const token = getToken()
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method,
-    signal,
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    body: formData,
-  })
+export function api(path, options = {}) {
+  return request(path, options)
+}
 
-  const data = await parseResponse(response)
-  if (!response.ok) {
-    if (response.status === 401 && token) clearToken()
-    throw new ApiError(data?.message || `Request failed (${response.status})`, response.status, data)
-  }
-  return data
+export function apiForm(path, formData, { method = 'POST', signal, headers } = {}) {
+  return request(path, { method, formData, signal, headers, timeoutMs: 120_000 })
 }
 
 export async function apiBlob(path, { signal } = {}) {
-  const token = getToken()
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    signal,
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  })
-
-  if (!response.ok) {
-    const data = await parseResponse(response)
-    throw new ApiError(data?.message || `Download failed (${response.status})`, response.status, data)
-  }
+  const response = await request(path, { signal, blob: true, timeoutMs: 60_000 })
   return response.blob()
 }
 
 // Protected PDFs are read in memory and validated before they reach the viewer.
-// This keeps them inside the app instead of opening a direct download link.
 export async function apiPdf(path, { signal, onProgress } = {}) {
-  const token = getToken()
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    signal,
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  })
-
-  if (!response.ok) {
-    const data = await parseResponse(response)
-    throw new ApiError(data?.message || `Could not open PDF (${response.status})`, response.status, data)
-  }
+  const response = await request(path, { signal, blob: true, timeoutMs: 180_000 })
 
   let buffer
   if (response.body?.getReader) {
-    // Streamed read so the reader can show real download progress and a
-    // stalled transfer is detectable instead of spinning forever.
     const total = Number(response.headers.get('content-length')) || 0
     const reader = response.body.getReader()
     const chunks = []
@@ -127,12 +193,10 @@ export async function apiPdf(path, { signal, onProgress } = {}) {
   if (buffer.byteLength < 5) {
     throw new ApiError('The uploaded PDF is empty.', response.status)
   }
-
   const header = new TextDecoder().decode(new Uint8Array(buffer, 0, 5))
   if (header !== '%PDF-') {
     throw new ApiError('The uploaded file is not a valid PDF.', response.status)
   }
-
   return buffer
 }
 

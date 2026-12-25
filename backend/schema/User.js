@@ -12,6 +12,10 @@ const userSchema = new Schema(
     // Set when a registrant selects "Overseer" but an admin has not yet
     // approved the role. While true the account behaves as a plain member.
     overseerRequested: { type: Boolean, default: false },
+    // Leader is likewise admin-approved: selecting it only records a request.
+    leaderRequested: { type: Boolean, default: false },
+    // Bumped on password/email/role change to revoke every existing token.
+    tokenVersion: { type: Number, default: 0 },
     gender: { type: String, enum: ['female', 'male', ''], default: '' },
     country: { type: String, default: '' },
     state: { type: String, default: '' },

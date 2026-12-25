@@ -11,7 +11,7 @@ import { errorMessage } from '../api/client.js'
 
 const ROLES = [
   { value: 'member', label: 'Member', icon: 'users' },
-  { value: 'leader', label: 'Leader', icon: 'shield' },
+  { value: 'leader', label: 'Leader (admin approval)', icon: 'shield' },
   { value: 'overseer', label: 'Overseer', icon: 'check' },
 ]
 
@@ -38,7 +38,7 @@ export default function Register() {
   const validate = () => {
     if (!form.name.trim()) return 'Please enter your full name.'
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) return 'Please enter a valid email address.'
-    if (form.password.length < 6) return 'Password must be at least 6 characters.'
+    if (form.password.length < 8) return 'Password must be at least 8 characters.'
     if (!form.gender) return 'Please select your gender.'
     if (!form.country) return 'Please select your country.'
     if (stateOptions.length && !form.state) return 'Please select your state.'
@@ -127,7 +127,7 @@ export default function Register() {
           <PasswordInput
             id="reg-password"
             className="input"
-            placeholder="At least 6 characters"
+            placeholder="At least 8 characters"
             value={form.password}
             onChange={update('password')}
             autoComplete="new-password"

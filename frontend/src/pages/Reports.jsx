@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
 import { useReportSummary } from '../api/reports.js'
+import { pctText } from '../lib/format.js'
 
 function fmtHours(minutes) {
   const h = Math.floor((minutes || 0) / 60)
@@ -16,8 +17,8 @@ function buildReportHTML(data) {
     <tr>
       <td>${c.name}</td>
       <td>${c.detail}</td>
-      <td class="num">${c.pct}%</td>
-      <td><div class="bar"><i style="width:${c.pct}%"></i></div></td>
+      <td class="num">${pctText(c.percent ?? c.pct)}</td>
+      <td><div class="bar"><i style="width:${c.percent ?? c.pct ?? 0}%"></i></div></td>
     </tr>`).join('')
   return `<!doctype html><html><head><meta charset="utf-8"><title>HOREMOW Progress Report</title>
 <style>
@@ -32,8 +33,8 @@ function buildReportHTML(data) {
   .foot{margin-top:24px;font-size:12px;color:#5f7268;text-align:center}
 </style></head><body><div class="sheet">
 <h1>HOREMOW Progress Report</h1>
-<p class="sub">Generated ${data.date} · Overall score: <b>${data.overall}%</b> (${data.grade})</p>
-<div class="overall"><b>${data.overall}%</b><div>Overall completion across all assignments</div></div>
+<p class="sub">Generated ${data.date} · Overall score: <b>${pctText(data.overall)}</b> (${data.grade})</p>
+<div class="overall"><b>${pctText(data.overall)}</b><div>Overall completion across all assignments</div></div>
 <table><tbody>${rows}</tbody></table>
 <p class="foot">HOREMOW Assignment Tracker — confidential personal report</p>
 </div></body></html>`
@@ -64,7 +65,7 @@ export default function Reports() {
   }
 
   const share = async () => {
-    const text = `My HOREMOW progress: ${data.overall}% overall (${data.grade}) — ${data.categories.map((c) => `${c.name}: ${c.pct}%`).join(', ')}`
+    const text = `My HOREMOW progress: ${pctText(data.overall)} overall (${data.grade}) — ${data.categories.map((c) => `${c.name}: ${pctText(c.percent ?? c.pct)}`).join(', ')}`
     if (navigator.share) {
       try { await navigator.share({ title: 'HOREMOW Progress Report', text }) } catch { /* cancelled */ }
     } else {
@@ -96,7 +97,7 @@ export default function Reports() {
               <span>{data.date}</span>
             </div>
             <div className="report-overall">
-              <strong>{data.overall}%</strong>
+              <strong>{pctText(data.overall)}</strong>
               <span>{data.grade}</span>
             </div>
           </div>
@@ -105,9 +106,9 @@ export default function Reports() {
             <div className="report-cat" key={c.name}>
               <div className="report-cat-top">
                 <strong>{c.name}</strong>
-                <span className="report-pct">{c.pct}%</span>
+                <span className="report-pct">{pctText(c.percent ?? c.pct)}</span>
               </div>
-              <div className="book-bar"><i style={{ width: `${c.pct}%` }} /></div>
+              <div className="book-bar"><i style={{ width: `${c.percent ?? c.pct ?? 0}%` }} /></div>
               <span className="bench-hint">{c.detail}</span>
               {c.rows && (
                 <div className="report-rows">
@@ -132,7 +133,7 @@ export default function Reports() {
                       {c.label} ({c.role === 'leaders' ? 'leader' : 'member'})
                       {(c.startDate || c.endDate) && <span style={{ display: 'block', color: 'var(--muted)', fontSize: 12 }}>{c.startDate || '—'} to {c.endDate || '—'}</span>}
                     </span>
-                    <span className="report-row-val">{fmtHours((c.logged || 0) * 60)} / {fmtHours((c.target || 0) * 60)} · {c.percent || 0}%</span>
+                    <span className="report-row-val">{fmtHours(c.logged || 0)} / {fmtHours(c.target || 0)} · {pctText(c.percent)}</span>
                   </div>
                 ))}
               </div>

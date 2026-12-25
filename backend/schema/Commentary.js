@@ -5,6 +5,7 @@ const commentarySchema = new Schema(
     id: { type: String, required: true, unique: true },
     title: { type: String, required: true, trim: true },
     author: { type: String, default: 'Unknown', trim: true },
+    audiences: { type: [String], default: ['general'] },
     custom: { type: Boolean, default: true },
     pdf: { type: Boolean, default: false },
     fileId: { type: Schema.Types.ObjectId },

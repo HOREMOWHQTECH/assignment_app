@@ -45,7 +45,7 @@ export default function CompleteProfile() {
     if (!form.zone.trim()) return setError('Zone is required.')
     if (!form.gender) return setError('Please select your gender.')
     if (needsPassword) {
-      if (form.newPassword.length < 6) return setError('Password must be at least 6 characters.')
+      if (form.newPassword.length < 8) return setError('Password must be at least 8 characters.')
       if (form.newPassword !== form.confirmPassword) return setError('Passwords do not match.')
     }
     setError('')
@@ -123,7 +123,7 @@ export default function CompleteProfile() {
           <label htmlFor="cp-role">Role</label>
           <select id="cp-role" className="input" value={form.role} onChange={update('role')} disabled={['admin', 'overseer'].includes(user?.role)}>
             <option value="member">Member</option>
-            <option value="leader">Leader</option>
+            <option value="leader">Leader (admin approval)</option>
             {user?.role === 'overseer' && <option value="overseer">Overseer</option>}
             {user?.role === 'admin' && <option value="admin">Admin</option>}
           </select>
@@ -149,7 +149,7 @@ export default function CompleteProfile() {
             <div className="divider">Set a password (for email sign-in)</div>
             <div className="field">
               <label htmlFor="cp-pass">New password</label>
-              <PasswordInput id="cp-pass" className="input" value={form.newPassword} onChange={update('newPassword')} placeholder="At least 6 characters" autoComplete="new-password" />
+              <PasswordInput id="cp-pass" className="input" value={form.newPassword} onChange={update('newPassword')} placeholder="At least 8 characters" autoComplete="new-password" />
             </div>
             <div className="field">
               <label htmlFor="cp-pass2">Confirm password</label>

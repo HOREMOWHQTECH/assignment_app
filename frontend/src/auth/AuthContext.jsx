@@ -77,10 +77,23 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(async () => {
     try {
+      // Unregister this device's web push while still authenticated.
+      const { unsubscribeWebPush } = await import('../lib/webPush.js')
+      await unsubscribeWebPush().catch(() => {})
+    } catch { /* push not configured */ }
+    try {
       await api('/auth/logout', { method: 'POST' })
     } catch {
       // Clear locally even if the session has already expired.
     }
+    // Drop service-worker caches so no prior account shell/data lingers.
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys()
+        await Promise.all(keys.map((key) => caches.delete(key)))
+      }
+      navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_CACHES' })
+    } catch { /* ignore */ }
     clearToken()
     setTokenState(null)
     setUser(null)
@@ -89,13 +102,17 @@ export function AuthProvider({ children }) {
 
   const updateProfile = useCallback(async (patch) => {
     const data = await api('/auth/me', { method: 'PATCH', body: patch })
+    if (data.token) { storeToken(data.token); setTokenState(data.token) }
     setUser(data.user)
     queryClient.invalidateQueries({ queryKey: ['dashboard'] })
     return data.user
   }, [queryClient])
 
   const changePassword = useCallback(async (payload) => {
-    return api('/auth/password', { method: 'PATCH', body: payload })
+    const data = await api('/auth/password', { method: 'PATCH', body: payload })
+    if (data.token) { storeToken(data.token); setTokenState(data.token) }
+    if (data.user) setUser(data.user)
+    return data
   }, [])
 
   const refreshUser = useCallback(async () => {

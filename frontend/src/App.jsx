@@ -97,7 +97,7 @@ export default function App() {
       <Route path="/bible-study" element={<RequireAuth><BibleStudy /></RequireAuth>} />
       <Route path="/books" element={<RequireAuth><Books /></RequireAuth>} />
       <Route path="/books/:bookId" element={<RequireAuth><BookReader /></RequireAuth>} />
-      <Route path="/reader" element={<BookReader />} />
+      <Route path="/reader" element={<RequireAuth><Navigate to="/books" replace /></RequireAuth>} />
       <Route path="/commentaries" element={<RequireAuth><Commentaries /></RequireAuth>} />
       <Route path="/commentaries/:commentaryId" element={<RequireAuth><CommentaryReader /></RequireAuth>} />
       <Route path="/messages" element={<RequireAuth><Messages /></RequireAuth>} />

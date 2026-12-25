@@ -1,6 +1,9 @@
 import { Router } from 'express'
 import { protect } from '../auth/index.js'
 import { asyncHandler, badRequest } from '../lib/errors.js'
+import { rateLimit } from '../lib/http-guards.js'
+
+const voiceLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 120, keyPrefix: 'voice' })
 
 export const voiceRouter = Router()
 voiceRouter.use(protect)
@@ -33,6 +36,7 @@ const ANSWERS = [
 
 voiceRouter.post(
   '/chat',
+  voiceLimiter,
   asyncHandler(async (req, res) => {
     const message = String(req.body.message || '').trim()
     if (!message) throw badRequest('message is required')

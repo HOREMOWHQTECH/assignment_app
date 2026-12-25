@@ -18,6 +18,10 @@ import { Book } from '../schema/Book.js'
 import { BookProgress } from '../schema/BookProgress.js'
 import { OfflineSubmission } from '../schema/OfflineSubmission.js'
 import { sendPushToUser } from '../lib/push.js'
+import { escapeRegExp, memberFilter, sniffFile } from '../lib/guards.js'
+import { rateLimit } from '../lib/http-guards.js'
+
+const uploadLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 60, keyPrefix: 'upload' })
 
 export const overseerRouter = Router()
 
@@ -34,43 +38,14 @@ const requireOverseer = asyncHandler(async (req, _res, next) => {
 
 overseerRouter.use(protect, requireOverseer)
 
-// Scope: admins see everyone; overseers see members/leaders matching any
-// of their assigned geography — same country+state/region, same zone, or
-// (when no state/zone is set) the same country.
-function escapeRegExp(value) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-function zoneCore(zone) {
-  return String(zone || '')
-    .replace(/\([^)]*\)/g, '')
-    .replace(/\bacting\b/gi, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-function scopeFilter(me) {
-  if (me.role === 'admin') return {}
-  // Precedence by assignment kind: zone overseer -> their zone;
-  // state overseer -> country+state; otherwise country-wide.
-  const core = zoneCore(me.zone)
-  if (core) return { zone: { $regex: escapeRegExp(core), $options: 'i' } }
-  if (me.country && me.state) return { country: me.country, state: me.state }
-  if (me.country) return { country: me.country }
-  return { _id: null }
-}
-
-function memberFilter(me) {
-  return {
-    ...scopeFilter(me),
-    _id: { $ne: me._id },
-    role: { $in: ['member', 'leader'] },
-  }
-}
+// Scope (lib/guards.js, unit-tested): admins see everyone; overseers see
+// members/leaders in their zone, else country+state, else country. An
+// overseer with NO geography matches nobody — the sentinel is $and-wrapped
+// so it cannot be overwritten into "everyone".
 
 async function scopedMember(me, id) {
   if (!Types.ObjectId.isValid(id)) throw badRequest('Invalid member id')
-  const member = await User.findOne({ ...memberFilter(me), _id: id })
+  const member = await User.findOne({ $and: [memberFilter(me), { _id: id }] })
   if (!member) throw notFound('Member not found in your scope')
   return member
 }
@@ -79,14 +54,15 @@ overseerRouter.get(
   '/members',
   asyncHandler(async (req, res) => {
     const filter = memberFilter(req.overseer)
-    const q = String(req.query.q || '').trim()
+    const q = String(req.query.q || '').trim().slice(0, 100)
     if (q) {
-      filter.$and = [{
+      const safeQ = escapeRegExp(q)
+      filter.$and = [...(filter.$and || []), {
         $or: [
-          { name: { $regex: q, $options: 'i' } },
-          { email: { $regex: q, $options: 'i' } },
-          { chapter: { $regex: q, $options: 'i' } },
-          { zone: { $regex: q, $options: 'i' } },
+          { name: { $regex: safeQ, $options: 'i' } },
+          { email: { $regex: safeQ, $options: 'i' } },
+          { chapter: { $regex: safeQ, $options: 'i' } },
+          { zone: { $regex: safeQ, $options: 'i' } },
         ],
       }]
     }
@@ -132,10 +108,7 @@ const scanUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: env.maxUploadMb * 1024 * 1024, files: 1 },
   fileFilter(_req, file, cb) {
-    const ok = file.mimetype.startsWith('image/')
-      || file.mimetype === 'application/pdf'
-      || /\.(jpe?g|png|webp|gif|pdf)$/i.test(file.originalname || '')
-    if (!ok) return cb(new ApiError(400, 'Scan must be an image or PDF'))
+    // Real type is verified by magic bytes in the handler.
     return cb(null, true)
   },
 })
@@ -174,6 +147,7 @@ function monthDates(month) {
 
 overseerRouter.post(
   '/offline-submissions',
+  uploadLimiter,
   scanUpload.single('scan'),
   asyncHandler(async (req, res) => {
     const me = req.overseer
@@ -195,40 +169,105 @@ overseerRouter.post(
       throw badRequest('Enter at least one total from the form')
     }
 
-    const existing = await OfflineSubmission.exists({ overseer: me._id, member: member._id, month })
-    if (existing) throw conflict(`This member's ${month} form has already been applied`)
+    let scanSniffed = null
+    if (req.file) {
+      scanSniffed = sniffFile(req.file.buffer)
+      if (!scanSniffed) throw badRequest('Scan must be a real image or PDF file')
+    }
+    const idempotencyKey = String(
+      req.headers['idempotency-key'] || req.body.idempotencyKey || '',
+    ).slice(0, 200)
+
+    // Claim first: the unique (overseer, member, month) row exists before
+    // any assignment writes. A completed claim replays its result; a
+    // failed/processing claim resumes with dedupe checks below, so a
+    // retry after a mid-failure never duplicates entries.
+    let submission
+    try {
+      submission = await OfflineSubmission.create({
+        overseer: me._id,
+        member: member._id,
+        month,
+        totals,
+        soulNames,
+        bookTitles,
+        bibleBook: bibleBookName,
+        ocrText: String(req.body.ocrText || '').slice(0, 20000),
+        note: String(req.body.note || '').trim().slice(0, 500),
+        status: 'processing',
+        idempotencyKey,
+        applied: {},
+      })
+    } catch (error) {
+      if (error.code !== 11000) throw error
+      submission = await OfflineSubmission.findOne({ overseer: me._id, member: member._id, month })
+      if (!submission) throw error
+      if (submission.status === 'completed' || !submission.status) {
+        if (idempotencyKey && submission.idempotencyKey === idempotencyKey) {
+          return res.json({
+            submission: {
+              id: submission._id.toString(),
+              memberId: member._id.toString(),
+              month,
+              totals: submission.totals,
+              applied: submission.applied,
+              scanName: submission.scanName,
+              createdAt: submission.createdAt,
+            },
+            applied: submission.applied,
+            replayed: true,
+          })
+        }
+        throw conflict(`This member's ${month} form has already been applied`)
+      }
+      submission.status = 'processing'
+      await submission.save()
+    }
+
+    try {
 
     const { start, daysInMonth } = monthDates(month)
     const applied = { messages: 0, souls: 0, prayerMinutes: 0, fastingDays: 0, bibleChapters: 0, booksCompleted: [] }
 
     if (totals.messages > 0) {
-      const docs = Array.from({ length: totals.messages }, (_, i) => ({
+      const already = await Message.countDocuments({
         user: member._id,
-        title: `Offline form ${month} (${i + 1}/${totals.messages})`,
+        title: { $regex: `^Offline form ${escapeRegExp(month)} \(` },
+      })
+      const docs = Array.from({ length: Math.max(0, totals.messages - already) }, (_, i) => ({
+        user: member._id,
+        title: `Offline form ${month} (${already + i + 1}/${totals.messages})`,
         speaker: 'Offline form',
         audiences: ['general'],
         date: start,
       }))
-      await Message.insertMany(docs)
-      applied.messages = docs.length
+      if (docs.length) await Message.insertMany(docs)
+      applied.messages = already + docs.length
     }
 
     const soulCount = Math.max(totals.soulsWon, soulNames.length)
     if (soulCount > 0) {
-      const docs = Array.from({ length: soulCount }, (_, i) => ({
+      const alreadySouls = await Soul.countDocuments({
+        user: member._id, phone: 'offline-form', date: start,
+      })
+      const docs = Array.from({ length: Math.max(0, soulCount - alreadySouls) }, (_, i) => ({
         user: member._id,
-        name: soulNames[i] || `Soul won — offline ${month} (${i + 1})`,
+        name: soulNames[alreadySouls + i] || `Soul won — offline ${month} (${alreadySouls + i + 1})`,
         phone: 'offline-form',
         tag: 'none',
         events: ['general'],
         date: start,
       }))
-      await Soul.insertMany(docs)
-      applied.souls = docs.length
+      if (docs.length) await Soul.insertMany(docs)
+      applied.souls = alreadySouls + docs.length
     }
 
     if (totals.prayerMinutes > 0) {
-      await PrayerSession.create({
+      const prayerDate = new Date(start.getTime() + (daysInMonth - 1) * 86400000)
+      const alreadyPrayer = await PrayerSession.exists({
+        user: member._id, date: prayerDate, seconds: totals.prayerMinutes * 60,
+      })
+      if (!alreadyPrayer) await PrayerSession.create({
         user: member._id,
         seconds: totals.prayerMinutes * 60,
         minutes: totals.prayerMinutes,
@@ -285,30 +324,18 @@ overseerRouter.post(
       applied.booksCompleted.push(book.title)
     }
 
-    let scanFileId = null
-    let scanName = ''
-    if (req.file) {
+    let scanName = submission.scanName || ''
+    if (req.file && !submission.scanFileId) {
       scanName = req.file.originalname || 'scan'
-      const isPdf = req.file.mimetype === 'application/pdf'
-      scanFileId = isPdf
+      submission.scanFileId = scanSniffed.kind === 'pdf'
         ? await uploadPdf(req.file.buffer, scanName, { kind: 'offline-scan', overseer: String(me._id), member: String(member._id) })
-        : await uploadImage(req.file.buffer, scanName, req.file.mimetype, { kind: 'offline-scan', overseer: String(me._id), member: String(member._id) })
+        : await uploadImage(req.file.buffer, scanName, scanSniffed.mime, { kind: 'offline-scan', overseer: String(me._id), member: String(member._id) })
+      submission.scanName = scanName
     }
 
-    const submission = await OfflineSubmission.create({
-      overseer: me._id,
-      member: member._id,
-      month,
-      totals,
-      soulNames,
-      bookTitles,
-      bibleBook: bibleBookName,
-      ocrText: String(req.body.ocrText || '').slice(0, 20000),
-      scanFileId,
-      scanName,
-      note: String(req.body.note || '').trim().slice(0, 500),
-      applied,
-    })
+    submission.applied = applied
+    submission.status = 'completed'
+    await submission.save()
 
     void sendPushToUser(member._id, {
       title: 'Offline form recorded',
@@ -328,6 +355,12 @@ overseerRouter.post(
       },
       applied,
     })
+    } catch (error) {
+      submission.status = 'failed'
+      submission.applied = applied
+      await submission.save().catch(() => {})
+      throw error
+    }
   }),
 )
 

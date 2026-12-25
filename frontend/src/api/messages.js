@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, withEntityId } from './client.js'
+import { api, withEntityId, enc } from './client.js'
 
 const KEY = ['messages']
 
@@ -7,12 +7,13 @@ export function useMessages() {
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: KEY,
-    queryFn: async () => (await api('/messages')).entries.map(withEntityId),
+    queryFn: () => api('/messages'),
   })
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: KEY })
     queryClient.invalidateQueries({ queryKey: ['reports', 'summary'] })
+    queryClient.invalidateQueries({ queryKey: ['dashboard'] })
   }
 
   const addMutation = useMutation({
@@ -20,15 +21,18 @@ export function useMessages() {
     onSuccess: invalidate,
   })
   const removeMutation = useMutation({
-    mutationFn: (id) => api(`/messages/${id}`, { method: 'DELETE' }),
+    mutationFn: (id) => api(`/messages/${enc(id)}`, { method: 'DELETE' }),
     onSuccess: invalidate,
   })
 
   return {
-    entries: (query.data || []).map(withEntityId),
+    entries: (query.data?.entries || []).map(withEntityId),
+    summary: query.data?.summary || null,
     loading: query.isLoading,
     error: query.error,
+    refetch: query.refetch,
     add: addMutation.mutateAsync,
+    adding: addMutation.isPending,
     remove: removeMutation.mutateAsync,
   }
 }

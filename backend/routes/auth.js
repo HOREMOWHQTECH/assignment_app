@@ -11,6 +11,11 @@ import { User } from '../schema/User.js'
 import { asyncHandler, badRequest, conflict, notFound, unauthorized } from '../lib/errors.js'
 import { sendPasswordResetEmail } from '../lib/email.js'
 import { isEmail, normalizeEmail, optionalText, requiredText, sanitizeUser } from '../lib/validation.js'
+import { passwordProblem } from '../lib/guards.js'
+import { rateLimit } from '../lib/http-guards.js'
+
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, keyPrefix: 'auth' })
+const resetLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 10, keyPrefix: 'reset' })
 
 export const authRouter = Router()
 const googleClient = env.googleClientId ? new OAuth2Client(env.googleClientId) : null
@@ -32,13 +37,15 @@ function requiredGender(value) {
 
 authRouter.post(
   '/register',
+  authLimiter,
   asyncHandler(async (req, res) => {
     const name = requiredText(req.body.name, 'Name')
     const email = normalizeEmail(req.body.email)
     if (!isEmail(email)) throw badRequest('A valid email address is required')
 
     const password = String(req.body.password || '')
-    if (password.length < 6) throw badRequest('Password must be at least 6 characters')
+    const pwProblem = passwordProblem(password)
+    if (pwProblem) throw badRequest(pwProblem)
 
     const requestedRole = req.body.role || 'member'
     if (!['member', 'leader', 'overseer'].includes(requestedRole)) throw badRequest('Invalid role')
@@ -49,6 +56,9 @@ authRouter.post(
     // account starts as a member, country + state/region are required
     // (they define the overseer's scope), and an admin must approve.
     const overseerRequested = requestedRole === 'overseer'
+    // Leader is admin-approved too: selecting it records a request and the
+    // account starts as a member (no self-granted role).
+    const leaderRequested = requestedRole === 'leader'
     const country = overseerRequested
       ? requiredText(req.body.country, 'Country')
       : optionalText(req.body.country, 100)
@@ -62,8 +72,9 @@ authRouter.post(
       name,
       email,
       passwordHash: await bcrypt.hash(password, 10),
-      role: overseerRequested ? 'member' : requestedRole,
+      role: 'member',
       overseerRequested,
+      leaderRequested,
       gender,
       event: gender === 'female' ? 'women' : '',
       country,
@@ -78,6 +89,7 @@ authRouter.post(
 
 authRouter.post(
   '/login',
+  authLimiter,
   asyncHandler(async (req, res) => {
     const email = normalizeEmail(req.body.email)
     const password = String(req.body.password || '')
@@ -94,6 +106,7 @@ authRouter.post(
 
 authRouter.post(
   '/forgot-password',
+  resetLimiter,
   asyncHandler(async (req, res) => {
     const email = normalizeEmail(req.body.email)
     if (!isEmail(email)) throw badRequest('Enter a valid email address')
@@ -128,11 +141,13 @@ authRouter.post(
 
 authRouter.post(
   '/reset-password',
+  resetLimiter,
   asyncHandler(async (req, res) => {
     const token = String(req.body.token || '').trim()
     const newPassword = String(req.body.newPassword || '')
     if (!token) throw badRequest('This reset link is incomplete. Request a new one.')
-    if (newPassword.length < 6) throw badRequest('New password must be at least 6 characters')
+    const pwProblem = passwordProblem(newPassword)
+    if (pwProblem) throw badRequest(pwProblem.replace('Password', 'New password'))
 
     const reset = await PasswordResetToken.findOne({
       tokenHash: resetTokenHash(token),
@@ -148,6 +163,7 @@ authRouter.post(
 
     user.passwordHash = await bcrypt.hash(newPassword, 10)
     user.passwordSet = true
+    user.tokenVersion = (user.tokenVersion || 0) + 1 // revoke existing sessions
     await user.save()
     await PasswordResetToken.deleteMany({ user: user._id })
 
@@ -157,6 +173,7 @@ authRouter.post(
 
 authRouter.post(
   '/google',
+  authLimiter,
   asyncHandler(async (req, res) => {
     const credential = req.body.credential || req.body.idToken || req.body.token
     if (!credential) throw badRequest('A Google ID token is required')
@@ -170,10 +187,15 @@ authRouter.post(
       throw unauthorized('Invalid Google ID token')
     }
     if (!payload?.email || !payload?.sub) throw unauthorized('Google account details are unavailable')
+    const emailVerified = payload.email_verified === true || payload.email_verified === 'true'
 
     const email = normalizeEmail(payload.email)
     let user = await User.findOne({ googleId: payload.sub })
-    if (!user) user = await User.findOne({ email })
+    if (!user) {
+      // Linking by email is only safe when Google verified that email.
+      if (!emailVerified) throw unauthorized('Google email is not verified')
+      user = await User.findOne({ email })
+    }
 
     if (user) {
       if (!user.googleId) {
@@ -191,6 +213,28 @@ authRouter.post(
       })
     }
 
+    res.json(authResponse(user))
+  }),
+)
+
+// Rotate a still-valid token: the old jti is denylisted, a fresh token is
+// issued. Lets the web client keep a short-lived token in sessionStorage.
+authRouter.post(
+  '/refresh',
+  protect,
+  asyncHandler(async (req, res) => {
+    const user = await User.findById(req.user.id)
+    if (!user) throw notFound('User not found')
+    if (req.user.jti) {
+      await TokenDenylist.updateOne(
+        { jti: req.user.jti },
+        {
+          $setOnInsert: { jti: req.user.jti },
+          $set: { expiresAt: new Date((req.user.exp || Math.floor(Date.now() / 1000)) * 1000) },
+        },
+        { upsert: true },
+      )
+    }
     res.json(authResponse(user))
   }),
 )
@@ -223,7 +267,7 @@ authRouter.patch(
   '/me',
   protect,
   asyncHandler(async (req, res) => {
-    const user = await User.findById(req.user.id)
+    const user = await User.findById(req.user.id).select('+passwordHash')
     if (!user) throw notFound('User not found')
 
     const patch = {}
@@ -254,22 +298,41 @@ authRouter.patch(
         // overseers cannot demote themselves or switch to/from the role here.
         if (user.role === 'overseer') throw badRequest('Overseer role is managed by an administrator')
         if (!['member', 'leader'].includes(role)) throw badRequest('Invalid role')
-        patch.role = role
-        if (role !== 'member') patch.overseerRequested = false
+        if (role === 'leader' && user.role === 'member') {
+          // Request only — an admin grants leader. No self-promotion.
+          patch.leaderRequested = true
+        } else {
+          patch.role = role
+          patch.leaderRequested = false
+          patch.tokenVersion = (user.tokenVersion || 0) + 1
+        }
       }
     }
     if (req.body.email !== undefined) {
       const email = normalizeEmail(req.body.email)
       if (!isEmail(email)) throw badRequest('A valid email address is required')
-      if (email !== user.email && await User.exists({ email })) {
-        throw conflict('An account with this email already exists')
+      if (email !== user.email) {
+        if (await User.exists({ email })) {
+          throw conflict('An account with this email already exists')
+        }
+        // Changing the sign-in email needs the current password and revokes
+        // every other session (a fresh token is returned below).
+        const hasPassword = Boolean(user.passwordHash) && user.passwordSet !== false
+        if (!hasPassword) throw badRequest('Set a password before changing your email')
+        const currentPassword = String(req.body.currentPassword || '')
+        if (!currentPassword || !(await bcrypt.compare(currentPassword, user.passwordHash))) {
+          throw unauthorized('Enter your current password to change your email')
+        }
+        patch.tokenVersion = (patch.tokenVersion ?? user.tokenVersion ?? 0) + 1
       }
       patch.email = email
     }
 
     Object.assign(user, patch)
     await user.save()
-    res.json({ user: sanitizeUser(user) })
+    res.json(patch.tokenVersion !== undefined
+      ? authResponse(user)
+      : { user: sanitizeUser(user) })
   }),
 )
 
@@ -281,7 +344,8 @@ authRouter.patch(
     if (!user) throw notFound('User not found')
 
     const newPassword = String(req.body.newPassword || '')
-    if (newPassword.length < 6) throw badRequest('New password must be at least 6 characters')
+    const pwProblem = passwordProblem(newPassword)
+    if (pwProblem) throw badRequest(pwProblem.replace('Password', 'New password'))
 
     // Google-created accounts can set a password without an existing one.
     const hasPassword = Boolean(user.passwordHash) && user.passwordSet !== false
@@ -294,7 +358,8 @@ authRouter.patch(
 
     user.passwordHash = await bcrypt.hash(newPassword, 10)
     user.passwordSet = true
+    user.tokenVersion = (user.tokenVersion || 0) + 1 // revoke other sessions
     await user.save()
-    res.json({ ok: true })
+    res.json({ ok: true, ...authResponse(user) })
   }),
 )

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, withEntityId } from './client.js'
+import { api, withEntityId, enc} from './client.js'
 
 const KEY = ['prayer', 'sessions']
 
@@ -20,7 +20,7 @@ export function usePrayerSessions() {
     onSuccess: invalidate,
   })
   const removeMutation = useMutation({
-    mutationFn: (id) => api(`/prayer/sessions/${id}`, { method: 'DELETE' }),
+    mutationFn: (id) => api(`/prayer/sessions/${enc(id)}`, { method: 'DELETE' }),
     onSuccess: invalidate,
   })
 

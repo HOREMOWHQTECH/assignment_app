@@ -1,4 +1,4 @@
-﻿import { useState } from 'react'
+﻿import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { AuthShell } from '../components/AuthShell.jsx'
@@ -8,7 +8,14 @@ import { api, errorMessage } from '../api/client.js'
 export default function ResetPassword() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const token = searchParams.get('token') || ''
+  const tokenRef = useRef(searchParams.get('token') || '')
+  const token = tokenRef.current
+  useEffect(() => {
+    // Keep the reset token out of history/logs after first read.
+    if (window.location.search.includes('token=')) {
+      window.history.replaceState(null, '', window.location.pathname)
+    }
+  }, [])
   const [form, setForm] = useState({ password: '', confirm: '' })
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
@@ -17,7 +24,7 @@ export default function ResetPassword() {
   const submit = async (e) => {
     e.preventDefault()
     if (!token) return setError('This reset link is incomplete. Request a new one.')
-    if (form.password.length < 6) return setError('Password must be at least 6 characters.')
+    if (form.password.length < 8) return setError('Password must be at least 8 characters.')
     if (form.password !== form.confirm) return setError('Passwords do not match.')
     setError('')
     setLoading(true)
@@ -48,7 +55,7 @@ export default function ResetPassword() {
           <>
             <div className="field">
               <label htmlFor="reset-password">New password</label>
-              <PasswordInput id="reset-password" className="input" placeholder="At least 6 characters" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} autoComplete="new-password" />
+              <PasswordInput id="reset-password" className="input" placeholder="At least 8 characters" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} autoComplete="new-password" />
             </div>
             <div className="field">
               <label htmlFor="reset-confirm">Confirm password</label>

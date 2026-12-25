@@ -125,6 +125,9 @@ export default function Settings() {
         chapter: form.chapter.trim(),
         zone: form.zone.trim(),
         event: form.event,
+        ...(form.email.trim().toLowerCase() !== (user?.email || '')
+          ? { currentPassword: passwordForm.current }
+          : {}),
       })
       setMsg('Profile saved.')
       setSaved(true)
@@ -142,8 +145,8 @@ export default function Settings() {
       setPwMsg('Enter your current password and a new password.')
       return
     }
-    if (passwordForm.next.length < 6) {
-      setPwMsg('New password must be at least 6 characters.')
+    if (passwordForm.next.length < 8) {
+      setPwMsg('New password must be at least 8 characters.')
       return
     }
     if (passwordForm.next !== passwordForm.confirm) {
@@ -238,6 +241,9 @@ export default function Settings() {
                 onChange={update('email')}
                 autoComplete="email"
               />
+              <p className="sub" style={{ margin: '4px 0 0' }}>
+                Changing your email needs your current password (enter it in the password section below) and signs out other sessions.
+              </p>
             </div>
 
             <div className="field">
@@ -356,7 +362,7 @@ export default function Settings() {
               <PasswordInput
                 id="pw-next"
                 className="input"
-                placeholder="At least 6 characters"
+                placeholder="At least 8 characters"
                 value={passwordForm.next}
                 onChange={(e) => setPasswordForm((f) => ({ ...f, next: e.target.value }))}
                 autoComplete="new-password"

@@ -17,6 +17,10 @@ const offlineSubmissionSchema = new Schema(
     scanName: { type: String, default: '' },
     note: { type: String, default: '' },
     applied: { type: Schema.Types.Mixed, default: {} },
+    // Claim-first idempotency: the row is created (processing) before any
+    // assignment writes, so a retry resumes/returns instead of duplicating.
+    status: { type: String, enum: ['processing', 'completed', 'failed'], default: 'completed' },
+    idempotencyKey: { type: String, default: '' },
   },
   { timestamps: true },
 )

@@ -28,6 +28,7 @@ export function serializeCommentary(commentary) {
     id: data.id,
     title: data.title,
     author: data.author,
+    audiences: data.audiences?.length ? data.audiences : ['general'],
     custom: Boolean(data.custom),
     pdf: Boolean(data.pdf),
     pages: data.pages || 0,

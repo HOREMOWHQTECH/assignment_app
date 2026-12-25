@@ -1,14 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client.js'
 
-export function useDashboard({ event, audience } = {}) {
+export function useDashboard({ event } = {}) {
   const params = new URLSearchParams()
   if (event) params.set('event', event)
-  if (audience) params.set('audience', audience)
   const query = params.toString()
 
   return useQuery({
-    queryKey: ['dashboard', event || '', audience || ''],
+    queryKey: ['dashboard', event || ''],
     queryFn: () => api(`/dashboard${query ? `?${query}` : ''}`),
   })
 }

@@ -10,6 +10,7 @@ import { PrayerSession } from '../schema/PrayerSession.js'
 import { Soul } from '../schema/Soul.js'
 import { User } from '../schema/User.js'
 import { getConfig } from './config.js'
+import { aggregatePercent, canAccessAudiences, targetPercent, visibleConferenceKeys } from './guards.js'
 
 const DAYS = 365
 const LABELS = { general: 'General', women: 'Women', ministries: 'Ministers', youth: 'Youth' }
@@ -71,7 +72,6 @@ function parseDateBoundary(value, endOfDay = false) {
 function conferenceProgress({ eventTargets, eventKey, prayerRole, sessions }) {
   const config = eventTargets?.[eventKey] || {}
   const target = Math.max(0, Number(config[prayerRole]) || 0)
-  if (!target) return null
 
   const start = parseDateBoundary(config.startDate)
   const end = parseDateBoundary(config.endDate, true)
@@ -97,8 +97,8 @@ function conferenceProgress({ eventTargets, eventKey, prayerRole, sessions }) {
     target,
     logged,
     remaining,
-    percent: pct(logged, target),
-    completed: logged >= target,
+    percent: targetPercent(logged, target), // null when no target configured -> UI dash
+    completed: target > 0 && logged >= target,
     startDate: config.startDate || '',
     endDate: config.endDate || '',
     startsInMs: start ? start.getTime() - now : null,
@@ -180,13 +180,16 @@ export async function computeReport(userId, filterKey = null) {
   }
   const totalChapters = bibleBooks.reduce((sum, book) => sum + book.chapters, 0)
 
-  const realBookIds = new Set(books.map((book) => book.id))
+  const eligibleBooks = books.filter((book) => canAccessAudiences(user, book.audiences))
+  const realBookIds = new Set(eligibleBooks.map((book) => book.id))
   const completed = bookDocs.filter((doc) => realBookIds.has(doc.bookId) && doc.completed).length
 
+  const visibleEvents = visibleConferenceKeys(user)
   let msgLogged = 0
   let msgTarget = 0
-  const messageRows = EVENT_KEYS.map((key) => {
-    const logged = countByEvent(messages, key, filterKey)
+  // A logged message counts toward ALL applicable conferences.
+  const messageRows = visibleEvents.map((key) => {
+    const logged = messages.length
     const target = benchmarks?.[key] || 0
     msgLogged += logged
     msgTarget += target
@@ -195,7 +198,7 @@ export async function computeReport(userId, filterKey = null) {
 
   let soulLogged = 0
   let soulTarget = 0
-  const soulRows = EVENT_KEYS.map((key) => {
+  const soulRows = visibleEvents.map((key) => {
     const logged = countByEvent(souls, key, filterKey)
     const target = soulTargets?.[key] || 0
     soulLogged += logged
@@ -211,12 +214,8 @@ export async function computeReport(userId, filterKey = null) {
   )
   const prayLogged = filteredSessions.reduce((sum, session) => sum + secondsOf(session) / 60, 0)
   const prayCredited = creditedMinutes(filteredSessions, dailyPrayTarget)
-  const visibleEvents = user?.gender === 'male' && user?.role !== 'admin'
-    ? EVENT_KEYS.filter((key) => key !== 'women')
-    : EVENT_KEYS
   const conferences = visibleEvents
     .map((key) => conferenceProgress({ eventTargets, eventKey: key, prayerRole, sessions }))
-    .filter(Boolean)
   const conference = conferences.find((entry) => entry.key === user?.event) || conferences[0] || null
 
   const monthStart = new Date()
@@ -228,7 +227,7 @@ export async function computeReport(userId, filterKey = null) {
   )
   let fastLogged = 0
   let fastTarget = 0
-  const fastingRows = EVENT_KEYS.map((key) => {
+  const fastingRows = visibleEvents.map((key) => {
     const logged = countByEvent(monthFasts, key, null)
     const target = fastingTargets?.[key] || 0
     fastLogged += logged
@@ -246,10 +245,10 @@ export async function computeReport(userId, filterKey = null) {
     },
     {
       name: 'Books',
-      detail: `${completed}/${books.length} books completed`,
-      pct: pct(completed, books.length),
+      detail: `${completed}/${eligibleBooks.length} books completed`,
+      pct: pct(completed, eligibleBooks.length),
       done: completed,
-      target: books.length,
+      target: eligibleBooks.length,
     },
     {
       name: 'Messages',
@@ -285,14 +284,104 @@ export async function computeReport(userId, filterKey = null) {
     },
   ]
 
-  const overall = Math.round(categories.reduce((sum, category) => sum + category.pct, 0) / categories.length)
+  for (const category of categories) {
+    category.percent = targetPercent(category.done, category.target)
+  }
+  const scored = categories.filter((category) => category.percent !== null)
+  const overall = scored.length
+    ? Math.round(scored.reduce((sum, category) => sum + category.percent, 0) / scored.length)
+    : null
+
+  // --- Dashboard assignments for the selected conference/period ---
+  const selectedKey = filterKey && EVENT_KEYS.includes(filterKey) ? filterKey : 'general'
+  const selectedConference = conferences.find((entry) => entry.key === selectedKey) || null
+  const periodStart = parseDateBoundary(selectedConference?.startDate)
+  const periodEnd = parseDateBoundary(selectedConference?.endDate, true)
+  const inPeriod = (entry) => {
+    if (!periodStart && !periodEnd) return true
+    const date = new Date(entry.date)
+    if (Number.isNaN(date.getTime())) return false
+    if (periodStart && date < periodStart) return false
+    if (periodEnd && date > periodEnd) return false
+    return true
+  }
+  const taggedInPeriod = (entries) => entries.filter(
+    (entry) => tagsOf(entry).includes(selectedKey) && inPeriod(entry),
+  )
+  const lastAt = (entries) => {
+    const times = entries.map((e) => new Date(e.date).getTime()).filter(Number.isFinite)
+    return times.length ? new Date(Math.max(...times)).toISOString() : null
+  }
+  const assignment = ({ key, label, path, logged, target, unit, lastLoggedAt = null }) => ({
+    key,
+    label,
+    path,
+    logged,
+    target: target || 0,
+    unit,
+    percent: targetPercent(logged, target),
+    statusText: logged > 0
+      ? (target > 0 ? `${logged}/${target} ${unit}` : `${logged} ${unit} logged`)
+      : 'Not logged',
+    lastLoggedAt,
+  })
+  const isLeader = ['leader', 'overseer', 'admin'].includes(user?.role)
+  const commentaryEntries = messages.filter(inPeriod)
+  const soulEntries = taggedInPeriod(souls)
+  const fastingEntries = periodStart || periodEnd ? taggedInPeriod(fasts) : monthFasts
+  const assignments = [
+    assignment({
+      key: 'prayers', label: 'Prayers', path: '/prayer-fasting',
+      logged: selectedConference?.logged || 0,
+      target: selectedConference?.target || 0,
+      unit: 'minutes',
+      lastLoggedAt: lastAt(sessions.filter(inPeriod)),
+    }),
+    assignment({
+      key: 'bible-reading', label: 'Bible Reading', path: '/bible-study',
+      logged: done, target: totalChapters, unit: 'chapters',
+      lastLoggedAt: bibleDoc?.updatedAt ? new Date(bibleDoc.updatedAt).toISOString() : null,
+    }),
+    ...(isLeader ? [assignment({
+      key: 'commentary', label: 'Commentary (leaders)', path: '/commentaries',
+      logged: commentaryEntries.length,
+      target: benchmarks?.[selectedKey] || 0,
+      unit: 'messages',
+      lastLoggedAt: lastAt(commentaryEntries),
+    })] : []),
+    assignment({
+      key: 'soul-winning', label: 'Soul Winning', path: '/soul-winning',
+      logged: soulEntries.length,
+      target: soulTargets?.[selectedKey] || 0,
+      unit: 'souls',
+      lastLoggedAt: lastAt(soulEntries),
+    }),
+    assignment({
+      key: 'fasting', label: 'Fasting', path: '/prayer-fasting',
+      logged: fastingEntries.length,
+      target: fastingTargets?.[selectedKey] || 0,
+      unit: 'days',
+      lastLoggedAt: lastAt(fastingEntries),
+    }),
+    assignment({
+      key: 'book-reading', label: 'Book Reading', path: '/books',
+      logged: completed, target: eligibleBooks.length, unit: 'books',
+      lastLoggedAt: bookDocs.length
+        ? new Date(Math.max(...bookDocs.map((d) => Number(d.lastRead) || 0))).toISOString()
+        : null,
+    }),
+  ]
 
   return {
     categories,
     conference,
     conferences,
+    // Hero ring: aggregate of visible conferences with a configured target.
+    heroPercent: aggregatePercent(conferences),
+    assignments,
+    selectedConference: selectedKey,
     overall,
-    grade: grade(overall),
+    grade: overall === null ? 'No target set' : grade(overall),
     date: new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
     generatedAt: new Date().toISOString(),
   }

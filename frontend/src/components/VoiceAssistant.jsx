@@ -68,7 +68,10 @@ export default function VoiceAssistant() {
   const respond = async (text) => {
     try {
       const data = await api('/voice/chat', { method: 'POST', body: { message: text } })
-      if (data.action?.type === 'navigate') navigate(data.action.path)
+      if (data.action?.type === 'navigate'
+        && ROUTES.some((route) => route.path === data.action.path)) {
+        navigate(data.action.path)
+      }
       setReply(data.reply)
       speak(data.reply)
     } catch {

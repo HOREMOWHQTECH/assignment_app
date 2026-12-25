@@ -1,16 +1,16 @@
 ﻿import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, apiForm } from './client.js'
+import { api, apiForm, enc} from './client.js'
 
 function useConfig(key) {
   const queryClient = useQueryClient()
   const queryKey = ['admin', key]
   const query = useQuery({
     queryKey,
-    queryFn: async () => (await api(`/admin/${key}`)).value,
+    queryFn: async () => (await api(`/admin/${enc(key)}`)).value,
   })
   const mutation = useMutation({
-    mutationFn: (value) => api(`/admin/${key}`, { method: 'PUT', body: value }),
+    mutationFn: (value) => api(`/admin/${enc(key)}`, { method: 'PUT', body: value }),
     onSuccess: (response) => queryClient.setQueryData(queryKey, response.value),
   })
   const set = (patch) => mutation.mutateAsync({
@@ -29,7 +29,7 @@ export function useAdminUsers() {
     queryFn: async () => (await api(`/admin/users${search ? `?q=${encodeURIComponent(search)}` : ''}`)).users,
   })
   const roleMutation = useMutation({
-    mutationFn: ({ id, role }) => api(`/admin/users/${id}/role`, { method: 'PATCH', body: { role } }),
+    mutationFn: ({ id, role }) => api(`/admin/users/${enc(id)}/role`, { method: 'PATCH', body: { role } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin', 'users'] }),
   })
   return {
@@ -68,7 +68,7 @@ export function useAdminBooks() {
     onSuccess: invalidate,
   })
   const removeMutation = useMutation({
-    mutationFn: (id) => api(`/admin/books/${id}`, { method: 'DELETE' }),
+    mutationFn: (id) => api(`/admin/books/${enc(id)}`, { method: 'DELETE' }),
     onSuccess: invalidate,
   })
 
@@ -101,7 +101,7 @@ export function useAdminBibleBooks() {
     onSuccess: invalidate,
   })
   const removeMutation = useMutation({
-    mutationFn: (id) => api(`/admin/bible-books/${id}`, { method: 'DELETE' }),
+    mutationFn: (id) => api(`/admin/bible-books/${enc(id)}`, { method: 'DELETE' }),
     onSuccess: invalidate,
   })
 

@@ -1,5 +1,8 @@
-/* HOREMOW service worker: app-shell caching + web push. */
-const CACHE = 'horemow-static-v1'
+/* HOREMOW service worker: versioned app-shell caching + web push.
+   Cache version comes from the registration URL (?v=<build id>), so every
+   deploy gets a fresh cache and old shells are deleted on activate. */
+const VERSION = new URL(self.location.href).searchParams.get('v') || 'dev'
+const CACHE = `horemow-static-${VERSION}`
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -16,20 +19,31 @@ self.addEventListener('activate', (event) => {
   )
 })
 
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'CLEAR_CACHES') {
+    event.waitUntil(
+      caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))),
+    )
+  }
+})
+
 self.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'GET') return
 
   const url = new URL(request.url)
+  if (url.origin !== self.location.origin) return
   // Never cache API responses.
   if (url.pathname.startsWith('/api/')) return
 
   // Hashed build assets: cache-first.
-  if (url.origin === self.location.origin && url.pathname.startsWith('/assets/')) {
+  if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
       caches.match(request).then((cached) => cached || fetch(request).then((res) => {
-        const copy = res.clone()
-        caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {})
+        if (res.ok) {
+          const copy = res.clone()
+          caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {})
+        }
         return res
       })),
     )
@@ -61,9 +75,21 @@ self.addEventListener('push', (event) => {
   event.waitUntil(self.registration.showNotification(title, options))
 })
 
+// Only same-origin app paths may be opened from a notification.
+function safeNotificationPath(raw) {
+  try {
+    const url = new URL(raw || '/', self.location.origin)
+    if (url.origin !== self.location.origin) return '/'
+    if (!url.pathname.startsWith('/') || url.pathname.startsWith('//')) return '/'
+    return `${url.pathname}${url.search}`
+  } catch {
+    return '/'
+  }
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const url = event.notification.data?.url || '/'
+  const url = safeNotificationPath(event.notification.data?.url)
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((wins) => {
       for (const win of wins) {

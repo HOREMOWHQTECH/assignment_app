@@ -20,6 +20,7 @@ export default defineConfig(({ mode }) => {
     // Makes API_BASE_URL available as a compile-time constant in frontend code.
     define: {
       API_BASE_URL: JSON.stringify(apiBaseUrl),
+      BUILD_ID: JSON.stringify(`${Date.now()}`),
     },
     server: {
       port: 5173,

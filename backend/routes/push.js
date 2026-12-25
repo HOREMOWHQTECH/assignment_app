@@ -4,6 +4,9 @@ import { env } from '../lib/env.js'
 import { asyncHandler, badRequest } from '../lib/errors.js'
 import { pushConfigured, sendPushToUser } from '../lib/push.js'
 import { PushSubscription } from '../schema/PushSubscription.js'
+import { rateLimit } from '../lib/http-guards.js'
+
+const pushTestLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 10, keyPrefix: 'push-test' })
 
 export const pushRouter = Router()
 pushRouter.use(protect)
@@ -33,6 +36,14 @@ pushRouter.post(
     } else {
       token = String(req.body.token || '').trim()
       if (!token || token.length < 10 || token.length > 500) throw badRequest('Invalid device token')
+    }
+
+    // A subscription belonging to another account only moves when the
+    // caller proves possession with the same web-push keys.
+    const existing = await PushSubscription.findOne({ platform, token }).lean()
+    if (existing && String(existing.user) !== String(req.user.id) && platform === 'web'
+      && (existing.keys?.p256dh !== keys.p256dh || existing.keys?.auth !== keys.auth)) {
+      throw badRequest('This push subscription belongs to another account')
     }
 
     const doc = await PushSubscription.findOneAndUpdate(
@@ -69,6 +80,7 @@ pushRouter.delete(
 
 pushRouter.post(
   '/test',
+  pushTestLimiter,
   asyncHandler(async (req, res) => {
     const sent = await sendPushToUser(req.user.id, {
       title: 'HOREMOW',

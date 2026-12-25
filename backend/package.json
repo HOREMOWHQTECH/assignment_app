@@ -10,7 +10,8 @@
     "seed": "node scripts/seed.js",
     "create-admin": "node scripts/create-admin.js",
     "import:books": "node scripts/import-library-books.mjs",
-    "create-overseers": "node scripts/create-overseer-accounts.mjs"
+    "create-overseers": "node scripts/create-overseer-accounts.mjs",
+    "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -31,6 +32,6 @@
     "uuid": "^11.1.1"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   }
 }

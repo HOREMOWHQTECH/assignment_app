@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import { protect, requireAdmin } from '../auth/index.js'
-import { uploadBookFiles } from '../lib/upload.js'
+import { uploadBookFiles, verifyBookUploads } from '../lib/upload.js'
+import { escapeRegExp } from '../lib/guards.js'
+import { rateLimit } from '../lib/http-guards.js'
+
+const uploadLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 60, keyPrefix: 'upload' })
 import { BIBLE_BOOKS } from '../constants/bible-books.js'
 import { CONFIG_DEFAULTS, EVENT_KEYS } from '../constants/defaults.js'
 import { BibleBook } from '../schema/BibleBook.js'
@@ -73,7 +77,7 @@ function sanitizeEventTargets(value) {
 }
 
 function runUpload(req, res, next) {
-  uploadBookFiles(req, res, (error) => (error ? next(error) : next()))
+  uploadBookFiles(req, res, (error) => (error ? next(error) : verifyBookUploads(req, res, next)))
 }
 
 async function createBook({ pdf, cover, title, author, audiences, userId }) {
@@ -86,7 +90,7 @@ async function createBook({ pdf, cover, title, author, audiences, userId }) {
     uploadedIds.push(fileId)
 
     const coverFileId = cover
-      ? await uploadImage(cover.buffer, cover.originalname, cover.mimetype, { ...metadata, kind: 'cover' })
+      ? await uploadImage(cover.buffer, cover.originalname, cover.sniffed.mime, { ...metadata, kind: 'cover' })
       : undefined
     if (coverFileId) uploadedIds.push(coverFileId)
 
@@ -144,6 +148,30 @@ async function createBook({ pdf, cover, title, author, audiences, userId }) {
   }
 }
 
+// Every config key is shape-checked; unknown keys never reach the store
+// (mergeConfig also drops them + prototype-polluting keys).
+function sanitizeConfig(key, body) {
+  if (key === 'event-targets') return sanitizeEventTargets(body)
+  if (key === 'settings') {
+    const modules = {}
+    for (const [name, enabled] of Object.entries(body.modules || {})) {
+      if (typeof enabled === 'boolean') modules[name] = enabled
+    }
+    return { modules }
+  }
+  if (key === 'prayer-targets') {
+    return {
+      leaders: integer(body.leaders ?? 0, 'Leader prayer target', { min: 0 }),
+      members: integer(body.members ?? 0, 'Member prayer target', { min: 0 }),
+    }
+  }
+  const result = {}
+  for (const eventKey of EVENT_KEYS) {
+    result[eventKey] = integer(body[eventKey] ?? 0, `${eventKey} target`, { min: 0 })
+  }
+  return result
+}
+
 adminRouter.get(
   '/books',
   asyncHandler(async (_req, res) => {
@@ -152,7 +180,7 @@ adminRouter.get(
   }),
 )
 
-adminRouter.post('/books', runUpload, asyncHandler(async (req, res) => {
+adminRouter.post('/books', uploadLimiter, runUpload, asyncHandler(async (req, res) => {
   const pdf = req.files?.file?.[0]
   if (!pdf) throw badRequest('A PDF file is required')
 
@@ -187,7 +215,7 @@ adminRouter.delete(
   }),
 )
 
-async function createCommentary({ pdf, title, author, userId }) {
+async function createCommentary({ pdf, title, author, audiences, userId }) {
   const extracted = await extractPdfPages(pdf.buffer)
   const pages = extracted.pages
     .map((text, index) => ({ page: index + 1, text }))
@@ -208,6 +236,7 @@ async function createCommentary({ pdf, title, author, userId }) {
       id,
       title,
       author,
+      audiences,
       custom: true,
       pdf: true,
       fileId,
@@ -245,6 +274,7 @@ adminRouter.get(
 
 adminRouter.post(
   '/commentaries',
+  uploadLimiter,
   runUpload,
   asyncHandler(async (req, res) => {
     const pdf = req.files?.file?.[0]
@@ -254,6 +284,7 @@ adminRouter.post(
       pdf,
       title: requiredText(req.body.title, 'Title'),
       author: String(req.body.author || '').trim() || 'Unknown',
+      audiences: parseAudiences(req.body.audiences ?? req.body['audiences[]']),
       userId: req.user.id,
     })
 
@@ -339,10 +370,11 @@ adminRouter.get(
     if (req.query.requested === '1' || req.query.requested === 'true') filter.overseerRequested = true
     if (req.query.q) {
       const q = String(req.query.q).trim()
+      const safeQ = escapeRegExp(q.slice(0, 100))
       filter.$or = [
-        { name: { $regex: q, $options: 'i' } },
-        { email: { $regex: q, $options: 'i' } },
-        { chapter: { $regex: q, $options: 'i' } },
+        { name: { $regex: safeQ, $options: 'i' } },
+        { email: { $regex: safeQ, $options: 'i' } },
+        { chapter: { $regex: safeQ, $options: 'i' } },
       ]
     }
     const users = await User.find(filter).sort({ overseerRequested: -1, name: 1 }).limit(200).lean()
@@ -361,8 +393,13 @@ adminRouter.patch(
     if (role === 'overseer' && (!user.country || !user.state)) {
       throw badRequest('An overseer needs a country and state/region (their monitoring scope)')
     }
-    user.role = role
+    if (user.role !== role) {
+      user.role = role
+      user.tokenVersion = (user.tokenVersion || 0) + 1 // revoke stale-role tokens
+    }
     if (role === 'overseer') user.overseerRequested = false
+    if (role === 'leader') user.leaderRequested = false
+    if (role === 'member') { user.overseerRequested = false; user.leaderRequested = false }
     await user.save()
     if (role === 'overseer') {
       void sendPushToUser(user._id, {
@@ -390,7 +427,7 @@ adminRouter.put(
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
       throw badRequest('A configuration object is required')
     }
-    const value = req.params.key === 'event-targets' ? sanitizeEventTargets(req.body) : req.body
+    const value = sanitizeConfig(req.params.key, req.body)
     res.json({ value: await setConfig(req.params.key, value) })
   }),
 )
