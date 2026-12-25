@@ -36,6 +36,10 @@ app.disable('x-powered-by')
 app.use(cors({
   origin: allowedOrigins.includes('*') ? true : allowedOrigins,
   credentials: true,
+  // PDF.js range loading (web book reader) needs to read range metadata
+  // cross-origin, and its requests carry Authorization + Range headers.
+  allowedHeaders: ['Content-Type', 'Authorization', 'Range'],
+  exposedHeaders: ['Content-Range', 'Content-Length', 'Accept-Ranges'],
 }))
 app.use(express.json({ limit: '2mb' }))
 app.use(express.urlencoded({ extended: true }))

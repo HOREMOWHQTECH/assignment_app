@@ -122,10 +122,25 @@ export default function PdfImageReader({
             lastProgressAt = Date.now()
             if (active && total > 0) setDownloadProgress(Math.min(1, loaded / total))
           }
-          doc = await loadingTask.promise
+          // Bound the range attempt: if the first chunk doesn't arrive
+          // promptly (cold backend, range/CORS hiccup), destroy it and
+          // fall through to the whole-file download below.
+          let rangeTimer = null
+          const rangeTimeout = new Promise((_, reject) => {
+            rangeTimer = setTimeout(() => reject(new Error('range timeout')), 45_000)
+          })
+          try {
+            doc = await Promise.race([loadingTask.promise, rangeTimeout])
+          } catch (rangeErr) {
+            try { loadingTask.destroy() } catch { /* already gone */ }
+            throw rangeErr
+          } finally {
+            clearTimeout(rangeTimer)
+          }
           if (active) setDownloadProgress(1)
         } catch (rangeError) {
           if (!active) throw rangeError
+          lastProgressAt = Date.now()
           const buffer = await apiPdf(fileEndpoint, {
             signal: controller.signal,
             onProgress: (fraction) => {
