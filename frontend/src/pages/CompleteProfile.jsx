@@ -140,7 +140,7 @@ export default function CompleteProfile() {
             <option value="general">General</option>
             <option value="youth">Youth</option>
             <option value="ministries">Ministers</option>
-            <option value="women">Women</option>
+            {(form.gender === 'female' || user?.gender === 'female' || user?.role === 'admin') && <option value="women">Women</option>}
           </select>
         </div>
 

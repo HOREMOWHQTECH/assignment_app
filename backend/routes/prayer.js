@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { protect } from '../auth/index.js'
+import { idempotent } from '../lib/idempotency.js'
 import { PrayerSession } from '../schema/PrayerSession.js'
 import { asyncHandler, badRequest, notFound } from '../lib/errors.js'
 import { events } from '../lib/validation.js'
@@ -30,6 +31,7 @@ prayerRouter.get(
 
 prayerRouter.post(
   '/sessions',
+  idempotent('prayer'),
   asyncHandler(async (req, res) => {
     const seconds = durationSeconds(req.body || {})
     const session = await PrayerSession.create({

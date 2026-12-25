@@ -2,6 +2,8 @@
 // closes), is refreshed by rotation before expiry, and every request has a
 // timeout. Caller headers can never override Authorization/Content-Type.
 
+import { QUEUEABLE, enqueue, pendingFor, removeQueued } from '../lib/offlineQueue.js'
+
 const TOKEN_KEY = 'horemow-token'
 const DEFAULT_TIMEOUT_MS = 30_000
 const REFRESH_WHEN_MS = 10 * 60 * 1000
@@ -38,6 +40,13 @@ export function clearToken() {
 }
 
 export const enc = (value) => encodeURIComponent(String(value))
+
+function tokenSubject(token) {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
+    return payload.sub || payload.id || ''
+  } catch { return '' }
+}
 
 function tokenExpiryMs(token) {
   try {
@@ -116,6 +125,10 @@ async function request(path, { method = 'GET', body, formData, signal, headers =
   for (const [key, value] of Object.entries(headers)) {
     if (!['authorization', 'content-type'].includes(key.toLowerCase())) safeHeaders[key] = value
   }
+  const queueable = method === 'POST' && body !== undefined && QUEUEABLE.includes(path) && !headers['Idempotency-Key']
+  const idempotencyKey = queueable
+    ? (window.crypto?.randomUUID ? window.crypto.randomUUID() : `web-${Date.now()}-${Math.random()}`)
+    : headers['Idempotency-Key']
   const timed = withTimeout(signal, timeoutMs)
   let response
   try {
@@ -126,11 +139,16 @@ async function request(path, { method = 'GET', body, formData, signal, headers =
         ...safeHeaders,
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       ...(formData ? { body: formData } : {}),
     })
   } catch (error) {
+    if (queueable && token && !signal?.aborted) {
+      enqueue({ id: idempotencyKey, path, body, userId: tokenSubject(token), createdAt: Date.now() })
+      return { queued: true }
+    }
     if (error?.name === 'AbortError' && !signal?.aborted) {
       throw new ApiError('The request timed out. Check your connection and try again.', 0)
     }
@@ -206,4 +224,33 @@ export function withEntityId(entity) {
   if (!entity) return entity
   const id = entity.id ?? entity._id
   return id == null ? entity : { ...entity, id: String(id) }
+}
+
+
+// Replay queued offline creates for the signed-in account. Server
+// idempotency makes replays safe; 4xx items are dropped as failed so
+// they never block the queue forever.
+export async function replayOfflineQueue() {
+  const token = getToken()
+  if (!token) return { sent: 0, remaining: 0 }
+  const userId = tokenSubject(token)
+  let sent = 0
+  for (const item of pendingFor(userId)) {
+    try {
+      await request(item.path, {
+        method: 'POST',
+        body: item.body,
+        headers: { 'Idempotency-Key': item.id },
+      })
+      removeQueued(item.id)
+      sent += 1
+    } catch (error) {
+      if (error?.status >= 400 && error?.status < 500 && error.status !== 409) {
+        removeQueued(item.id)
+      } else {
+        break
+      }
+    }
+  }
+  return { sent, remaining: pendingFor(userId).length }
 }

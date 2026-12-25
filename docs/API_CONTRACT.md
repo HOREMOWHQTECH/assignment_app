@@ -88,3 +88,20 @@ filtered view), `tabs` = All + applicable conferences (Women only
 female/admin). Reading/progress use `/books/:id`, `/books/:id/file`,
 `/books/:id/pages`, `/books/:id/content`, `/books/:id/cover`,
 `/books/:id/progress`, `/books/:id/complete` — all audience-enforced.
+
+## Goals (web + mobile parity)
+
+`GET /api/goals?event=general` returns `{ event, visibleConferences,
+hero: {percent|null, belowGoal, message}, streak, conferences,
+assignments, targets: {messages, souls, fasting, prayerDaily,
+conferences} }`. Target maps only contain conferences visible to the
+user (no Women row for a man). Percent `null` = no target configured;
+render `—`, never `0%`.
+
+## Offline replay idempotency
+
+Create endpoints `POST /messages`, `/souls`, `/prayer/sessions`,
+`/fasting/entries`, `/logs` accept an `Idempotency-Key` header (stable
+per queued mutation). A completed key replays its original response
+instead of creating a duplicate; records expire after 30 days. Web and
+mobile offline queues both send this header on replay.

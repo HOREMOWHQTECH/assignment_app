@@ -6,7 +6,9 @@ import { useTheme } from '../theme/ThemeContext.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { api, errorMessage } from '../api/client.js'
 import { COUNTRIES, STATES } from '../data/locations.js'
-import { AUDIENCES } from '../data/messages.js'
+import { AUDIENCES, visibleAudiences } from '../data/messages.js'
+import { clearQueueFor, pendingFor } from '../lib/offlineQueue.js'
+import { replayOfflineQueue } from '../api/client.js'
 import { isWebPushSubscribed, subscribeWebPush, unsubscribeWebPush, webPushSupported } from '../lib/webPush.js'
 
 const THEMES = [
@@ -30,6 +32,14 @@ function Section({ title, sub, children }) {
 export default function Settings() {
   const { theme, setTheme } = useTheme()
   const { user, updateProfile, changePassword } = useAuth()
+  const [pendingSync, setPendingSync] = useState(0)
+  const [syncMsg, setSyncMsg] = useState('')
+  useEffect(() => {
+    const refresh = () => setPendingSync(user?.id ? pendingFor(user.id).length : 0)
+    refresh()
+    window.addEventListener('horemow-offline-queue', refresh)
+    return () => window.removeEventListener('horemow-offline-queue', refresh)
+  }, [user?.id])
   const [form, setForm] = useState(EMPTY_PROFILE)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -306,7 +316,7 @@ export default function Settings() {
               <label htmlFor="profile-event">Event</label>
               <select id="profile-event" value={form.event} onChange={update('event')}>
                 <option value="">Not specified</option>
-                {AUDIENCES.map((a) => (
+                {visibleAudiences(user).map((a) => (
                   <option key={a.key} value={a.key}>{a.label}</option>
                 ))}
               </select>
@@ -384,6 +394,21 @@ export default function Settings() {
             </button>
             {pwMsg && <p className="bench-hint" style={{ color: 'var(--accent)', marginTop: 8 }}>{pwMsg}</p>}
           </form>
+        </Section>
+
+        <Section title="Offline sync" sub="Changes made offline are kept on this device for your account only, and sync when you are back online.">
+          <p className="sub">{pendingSync ? `${pendingSync} change(s) waiting to sync.` : 'Everything is synced.'}</p>
+          <div className="msg-form">
+            <button className="btn out" type="button" onClick={async () => { const r = await replayOfflineQueue(); setSyncMsg(r.remaining ? `${r.remaining} still waiting — check your connection.` : 'All changes synced.') }}>
+              <Icon name="refresh" /> Retry sync
+            </button>
+            {pendingSync > 0 && (
+              <button className="btn out" type="button" onClick={() => { if (user?.id) clearQueueFor(user.id); setSyncMsg('Waiting changes discarded.') }}>
+                Discard waiting changes
+              </button>
+            )}
+          </div>
+          {syncMsg && <p className="bench-hint" style={{ marginTop: 8 }}>{syncMsg}</p>}
         </Section>
 
         <Section title="Data" sub="Your progress is stored on the server. Export a snapshot whenever you need one.">

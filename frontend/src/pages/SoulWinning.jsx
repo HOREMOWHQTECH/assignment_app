@@ -3,7 +3,8 @@ import { motion } from 'framer-motion'
 import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
 import DeleteButton from '../components/DeleteButton.jsx'
-import { AUDIENCES } from '../data/messages.js'
+import { AUDIENCES, visibleAudiences } from '../data/messages.js'
+import { useAuth } from '../auth/AuthContext.jsx'
 import { SOUL_TAGS, SOUL_TAG_LABEL } from '../data/souls.js'
 import { useSouls } from '../api/souls.js'
 import { useSoulTargets } from '../api/admin.js'
@@ -22,6 +23,8 @@ function formatDate(iso) {
 const emptyForm = { name: '', phone: '', address: '', note: '', tag: 'none', events: ['general'] }
 
 export default function SoulWinning() {
+  const { user } = useAuth()
+  const audiences = visibleAudiences(user)
   const { souls, add, remove, update } = useSouls()
   const { targets } = useSoulTargets()
   const [event, setEvent] = useState('all')
@@ -31,7 +34,7 @@ export default function SoulWinning() {
 
   const perEvent = useMemo(() => {
     const map = {}
-    for (const a of AUDIENCES) {
+    for (const a of audiences) {
       map[a.key] = souls.filter((s) => (s.events || []).includes(a.key)).length
     }
     return map
@@ -110,7 +113,7 @@ export default function SoulWinning() {
         </div>
 
         <div className="bench-grid">
-          {AUDIENCES.map((a) => {
+          {audiences.map((a) => {
             const count = perEvent[a.key]
             const target = targets[a.key] || 0
             const pct = target ? Math.min(100, Math.round((count / target) * 100)) : 0
@@ -146,7 +149,7 @@ export default function SoulWinning() {
         </form>
         <div className="tag-picker">
           <span className="tag-picker-label">Events:</span>
-          {AUDIENCES.map((a) => (
+          {audiences.map((a) => (
             <button key={a.key} type="button" className={`book-tag pick ${a.key}${form.events.includes(a.key) ? ' on' : ''}`} onClick={() => toggleEvent(a.key)}>{a.label}</button>
           ))}
         </div>
@@ -162,7 +165,7 @@ export default function SoulWinning() {
         <div className="bs-filters">
           <div className="bs-tabs" role="tablist">
             <button type="button" role="tab" aria-selected={event === 'all'} className={event === 'all' ? 'on' : ''} onClick={() => setEvent('all')}>All</button>
-            {AUDIENCES.map((a) => (
+            {audiences.map((a) => (
               <button key={a.key} type="button" role="tab" aria-selected={event === a.key} className={event === a.key ? 'on' : ''} onClick={() => setEvent(a.key)}>{a.label}</button>
             ))}
           </div>

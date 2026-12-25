@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { api, clearToken, getToken, setToken as storeToken } from '../api/client.js'
+import { api, clearToken, getToken, replayOfflineQueue, setToken as storeToken } from '../api/client.js'
 
 const AuthContext = createContext(null)
 let meRequest = null
@@ -36,6 +36,14 @@ export function AuthProvider({ children }) {
   const [token, setTokenState] = useState(() => getToken())
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(Boolean(getToken()))
+
+  useEffect(() => {
+    if (!token) return undefined
+    const replay = () => { replayOfflineQueue().then(() => queryClient.invalidateQueries()).catch(() => {}) }
+    replay()
+    window.addEventListener('online', replay)
+    return () => window.removeEventListener('online', replay)
+  }, [token, queryClient])
 
   useEffect(() => {
     if (!token) {

@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { protect } from '../auth/index.js'
+import { idempotent } from '../lib/idempotency.js'
 import { FastingEntry } from '../schema/FastingEntry.js'
 import { asyncHandler, badRequest, notFound } from '../lib/errors.js'
 import { events } from '../lib/validation.js'
@@ -25,6 +26,7 @@ fastingRouter.get(
 
 fastingRouter.post(
   '/entries',
+  idempotent('fasting'),
   asyncHandler(async (req, res) => {
     const date = startOfDay(req.body?.date)
     const entryEvents = events(req.body?.events)

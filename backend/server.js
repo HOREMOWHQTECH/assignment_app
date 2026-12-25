@@ -10,6 +10,7 @@ import { BookPage } from './schema/BookPage.js'
 import { CommentaryPage } from './schema/CommentaryPage.js'
 import { PasswordResetToken } from './schema/PasswordResetToken.js'
 import { OfflineSubmission } from './schema/OfflineSubmission.js'
+import { IdempotencyRecord } from './schema/IdempotencyRecord.js'
 import { rateLimit, securityHeaders } from './lib/http-guards.js'
 
 import { adminRouter } from './routes/admin.js'
@@ -21,6 +22,7 @@ import { booksRouter } from './routes/books.js'
 import { challengesRouter } from './routes/challenges.js'
 import { commentariesRouter } from './routes/commentaries.js'
 import { dashboardRouter } from './routes/dashboard.js'
+import { goalsRouter } from './routes/goals.js'
 import { fastingRouter } from './routes/fasting.js'
 import { logsRouter } from './routes/logs.js'
 import { messagesRouter } from './routes/messages.js'
@@ -78,6 +80,7 @@ app.use('/api/voice', voiceRouter)
 app.use('/api/reports', reportsRouter)
 app.use('/api/dashboard/logs', logsRouter)
 app.use('/api/dashboard', dashboardRouter)
+app.use('/api/goals', goalsRouter)
 app.use('/api/fasting', fastingRouter)
 app.use('/api/logs', logsRouter)
 
@@ -96,6 +99,7 @@ async function start() {
   await CommentaryPage.init()
   await PasswordResetToken.init()
   await OfflineSubmission.init()
+  await IdempotencyRecord.init()
 
   const server = app.listen(env.port, () => {
     console.log(`HOREMOW API listening on http://localhost:${env.port}/api`)

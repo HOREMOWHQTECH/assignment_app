@@ -3,7 +3,8 @@ import { motion } from 'framer-motion'
 import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
 import DeleteButton from '../components/DeleteButton.jsx'
-import { AUDIENCES } from '../data/messages.js'
+import { AUDIENCES, visibleAudiences } from '../data/messages.js'
+import { pctText } from '../lib/format.js'
 import { usePrayerSessions } from '../api/prayer.js'
 import { useFastingEntries } from '../api/fasting.js'
 import { usePrayerTargets, useFastingTargets } from '../api/admin.js'
@@ -103,12 +104,12 @@ function ConferenceCard({ conference }) {
       <p className="sub">Your {roleLabel} target for this conference.</p>
       <div className="bench-grid">
         <div className={`bench-card${conference.completed ? ' done' : ''}`}>
-          <div className="bench-top"><span className="bench-label">Target</span><span className="bench-count">{fmtHours(conference.target * 60)}</span></div>
-          <div className="book-bar"><i style={{ width: `${conference.percent}%` }} /></div>
-          <span className="bench-hint">{conference.percent}% of the {conference.label} target · {fmtHours(conference.remaining * 60)} left</span>
+          <div className="bench-top"><span className="bench-label">Target</span><span className="bench-count">{fmtHours(conference.target)}</span></div>
+          <div className="book-bar"><i style={{ width: `${conference.percent ?? 0}%` }} /></div>
+          <span className="bench-hint">{pctText(conference.percent)} of the {conference.label} target · {fmtHours(conference.remaining)} left</span>
         </div>
         <div className="bench-card">
-          <div className="bench-top"><span className="bench-label">Prayed</span><span className="bench-count">{fmtHours(conference.logged * 60)}</span></div>
+          <div className="bench-top"><span className="bench-label">Prayed</span><span className="bench-count">{fmtHours(conference.logged)}</span></div>
           <span className="bench-hint">{timing}</span>
           {(conference.startDate || conference.endDate) && (
             <span className="bench-hint">Window: {conference.startDate ? fmtDate(conference.startDate) : 'not set'} — {conference.endDate ? fmtDate(conference.endDate) : 'not set'}</span>
@@ -126,6 +127,7 @@ export default function PrayerFasting() {
   const { targets: fastingTargets } = useFastingTargets()
   const { data: report } = useReportSummary()
   const { user } = useAuth()
+  const audiences = visibleAudiences(user)
 
   const roleKey = ['leader', 'overseer', 'admin'].includes(user?.role) ? 'leaders' : 'members'
   const roleLabel = roleKey === 'leaders' ? 'leader' : 'member'
@@ -310,7 +312,7 @@ export default function PrayerFasting() {
           </form>
           <div className="tag-picker">
             <span className="tag-picker-label">Events:</span>
-            {AUDIENCES.map((a) => (
+            {audiences.map((a) => (
               <button key={a.key} type="button" className={`book-tag pick ${a.key}${fastEvents.includes(a.key) ? ' on' : ''}`} onClick={() => toggleFastEvent(a.key)}>{a.label}</button>
             ))}
           </div>
@@ -355,7 +357,7 @@ export default function PrayerFasting() {
             </div>
             <div className="tag-picker">
               <span className="tag-picker-label">Count toward:</span>
-              {AUDIENCES.map((a) => (
+              {audiences.map((a) => (
                 <button key={a.key} type="button" className={`book-tag pick ${a.key}${timerEvents.includes(a.key) ? ' on' : ''}`} onClick={() => toggleTimerEvent(a.key)}>{a.label}</button>
               ))}
             </div>
@@ -371,7 +373,7 @@ export default function PrayerFasting() {
             </form>
             <div className="tag-picker">
               <span className="tag-picker-label">Events:</span>
-              {AUDIENCES.map((a) => (
+              {audiences.map((a) => (
                 <button key={a.key} type="button" className={`book-tag pick ${a.key}${manual.events.includes(a.key) ? ' on' : ''}`} onClick={() => toggleManualEvent(a.key)}>{a.label}</button>
               ))}
             </div>

@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { protect } from '../auth/index.js'
+import { idempotent } from '../lib/idempotency.js'
 import { Soul } from '../schema/Soul.js'
 import { asyncHandler, badRequest, notFound } from '../lib/errors.js'
 import { events, optionalText, requiredText } from '../lib/validation.js'
@@ -20,6 +21,7 @@ soulsRouter.get(
 
 soulsRouter.post(
   '/',
+  idempotent('souls'),
   asyncHandler(async (req, res) => {
     const tag = optionalText(req.body.tag, 30) || 'none'
     if (!allowedTags.includes(tag)) throw badRequest('Invalid soul tag')

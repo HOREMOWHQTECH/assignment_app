@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { protect } from '../auth/index.js'
+import { idempotent } from '../lib/idempotency.js'
 import { Message } from '../schema/Message.js'
 import { asyncHandler, badRequest, notFound } from '../lib/errors.js'
 import { requiredText } from '../lib/validation.js'
@@ -29,6 +30,7 @@ messagesRouter.get(
 
 messagesRouter.post(
   '/',
+  idempotent('messages'),
   asyncHandler(async (req, res) => {
     const date = req.body.date ? new Date(req.body.date) : new Date()
     if (Number.isNaN(date.getTime())) throw badRequest('Enter a valid date')
