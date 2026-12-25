@@ -8,7 +8,7 @@ import { streamImage, streamPdf } from '../lib/gridfs.js'
 import { getCachedPagesWindow, scheduleBackgroundIndex } from '../lib/pdf-cache.js'
 import { integer } from '../lib/validation.js'
 import { serializeBook } from '../lib/serialize.js'
-import { BOOK_TABS, booksSummary, filterBooks } from '../lib/books.js'
+import { bookTabsWithCounts, booksSummary, filterBooks } from '../lib/books.js'
 
 export const booksRouter = Router()
 booksRouter.use(protect)
@@ -56,11 +56,12 @@ booksRouter.get(
       BookProgress.find({ user: req.user.id, completed: true }).select('bookId completed').lean(),
     ])
     const summary = booksSummary(allBooks, progressDocs)
+    const search = String(req.query.search || req.query.q || '').trim().slice(0, 100)
     const books = filterBooks(allBooks, {
       audience: String(req.query.audience || 'all'),
-      search: String(req.query.search || req.query.q || '').trim().slice(0, 100),
+      search,
     })
-    res.json({ books: books.map(serializeBook), summary, tabs: BOOK_TABS })
+    res.json({ books: books.map(serializeBook), summary, tabs: bookTabsWithCounts(allBooks, search) })
   }),
 )
 

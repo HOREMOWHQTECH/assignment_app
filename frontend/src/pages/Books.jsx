@@ -4,6 +4,7 @@ import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
 import { useBookProgress, useBooksLibrary, useBookCovers } from '../api/books.js'
 import { errorMessage } from '../api/client.js'
+import { BOOK_TABS, bookTabCounts, filterBooks } from '../lib/bookFilter.js'
 
 export default function Books() {
   const [audience, setAudience] = useState('all')
@@ -16,47 +17,37 @@ export default function Books() {
     return () => clearTimeout(timer)
   }, [search])
 
-  const library = useBooksLibrary({ search: debouncedSearch, audience })
-  const books = library.data?.books || []
+  const library = useBooksLibrary()
+  const allBooks = library.data?.books || []
+  const books = filterBooks(allBooks, { audience, search: debouncedSearch })
+  const counts = bookTabCounts(allBooks, debouncedSearch)
   const summary = library.data?.summary || null
-  const tabs = library.data?.tabs || [{ key: 'all', label: 'All' }]
   const { progress, markCompleted } = useBookProgress()
   const covers = useBookCovers(books)
-
-  useEffect(() => {
-    if (tabs.length && !tabs.some((tab) => tab.key === audience)) setAudience('all')
-  }, [tabs, audience])
 
   const total = summary?.total ?? 0
   const completed = summary?.completed ?? 0
   const percent = total > 0 ? Math.round((completed / total) * 100) : 0
 
   return (
-    <AppShell bare>
+    <AppShell
+      title="HOREMOW Books"
+      headerActions={(
+        <button
+          type="button"
+          className="app-header-menu"
+          aria-label={searchOpen ? 'Close search' : 'Search books'}
+          aria-expanded={searchOpen}
+          onClick={() => {
+            setSearchOpen((open) => !open)
+            if (searchOpen) setSearch('')
+          }}
+        >
+          <Icon name="search" />
+        </button>
+      )}
+    >
       <main className="screen">
-        <header className="screen-head">
-          <button
-            type="button"
-            className="dash-head-btn"
-            aria-label="Open menu"
-            onClick={() => window.dispatchEvent(new CustomEvent('horemow:menu'))}
-          >
-            <Icon name="menu" />
-          </button>
-          <h1>HOREMOW Books</h1>
-          <button
-            type="button"
-            className="dash-head-btn screen-head-right"
-            aria-label={searchOpen ? 'Close search' : 'Search books'}
-            aria-expanded={searchOpen}
-            onClick={() => {
-              setSearchOpen((open) => !open)
-              if (searchOpen) setSearch('')
-            }}
-          >
-            <Icon name="search" />
-          </button>
-        </header>
 
         {searchOpen && (
           <label className="books-search">
@@ -83,7 +74,7 @@ export default function Books() {
         </section>
 
         <div className="books-tabs" role="tablist" aria-label="Book audiences">
-          {tabs.map((tab) => (
+          {BOOK_TABS.map((tab) => (
             <button
               key={tab.key}
               type="button"
@@ -93,6 +84,7 @@ export default function Books() {
               onClick={() => setAudience(tab.key)}
             >
               {tab.label}
+              <span className="books-tab-count">{counts[tab.key]}</span>
             </button>
           ))}
         </div>
@@ -153,7 +145,7 @@ export default function Books() {
           {!library.isLoading && !books.length && !library.error && (
             <div className="msg-empty">
               <p>{debouncedSearch
-                ? `No books match “${debouncedSearch}”.`
+                ? `No books match “${debouncedSearch}”${audience !== 'all' ? ' in this audience' : ''}.`
                 : audience !== 'all'
                   ? 'No books in this audience yet.'
                   : 'No books have been uploaded yet.'}</p>

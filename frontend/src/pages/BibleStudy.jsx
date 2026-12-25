@@ -92,13 +92,9 @@ export default function BibleStudy() {
   const pct = totalChapters ? Math.round((stats.done / totalChapters) * 100) : 0
 
   return (
-    <AppShell>
+    <AppShell title="Bible Study Tracker">
       <main>
         <div className="bs-head">
-          <div>
-            <h1>Bible Study Tracker</h1>
-            <p className="sub">Read through all {totalChapters} chapters — tap a chapter to mark it done or in progress.</p>
-          </div>
           <div className="bs-stats">
             <span className="bs-stat"><Icon name="book" />{stats.done}/{totalChapters} chapters</span>
             <span className="bs-stat"><Icon name="check" />{stats.booksComplete}/{books.length} books</span>

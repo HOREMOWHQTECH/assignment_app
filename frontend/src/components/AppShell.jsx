@@ -5,7 +5,7 @@ import VoiceAssistant from './VoiceAssistant.jsx'
 import Icon from './Icon.jsx'
 import PageActions from './PageActions.jsx'
 
-export default function AppShell({ children, bare = false }) {
+export default function AppShell({ children, bare = false, title = '', subtitle = '', headerActions = null }) {
   const [collapsed, setCollapsed] = useState(
     () => typeof window !== 'undefined' && window.innerWidth <= 900,
   )
@@ -20,21 +20,29 @@ export default function AppShell({ children, bare = false }) {
   return (
     <div className={`app${collapsed ? ' collapsed' : ''}`}>
       <Sidebar collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
-      {!bare && (
-        <button
-          className="menu-fab"
-          type="button"
-          aria-label="Open menu"
-          onClick={() => setCollapsed((c) => !c)}
-        >
-          <Icon name="menu" />
-        </button>
-      )}
       {!collapsed && <div className="side-backdrop" onClick={() => setCollapsed(true)} />}
       <div className="app-content">
         {!bare && (
-          <header className="app-topbar">
-            <PageActions />
+          <header className="app-header">
+            <button
+              type="button"
+              className="app-header-menu"
+              aria-label={collapsed ? 'Open menu' : 'Close menu'}
+              aria-expanded={!collapsed}
+              onClick={() => setCollapsed((c) => !c)}
+            >
+              <Icon name="menu" />
+            </button>
+            {title && (
+              <div className="app-header-title">
+                <h1>{title}</h1>
+                {subtitle && <p title={typeof subtitle === 'string' ? subtitle : undefined}>{subtitle}</p>}
+              </div>
+            )}
+            <div className="app-header-actions">
+              {headerActions}
+              <PageActions />
+            </div>
           </header>
         )}
         {children}

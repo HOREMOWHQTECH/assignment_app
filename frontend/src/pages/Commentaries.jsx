@@ -21,13 +21,9 @@ export default function Commentaries() {
   const totalPages = useMemo(() => commentaries.reduce((n, c) => n + (c.pages || 0), 0), [commentaries])
 
   return (
-    <AppShell>
+    <AppShell title="Bible & Commentary">
       <main>
         <div className="bs-head">
-          <div>
-            <h1>Bible &amp; Commentary</h1>
-            <p className="sub">Open Dake Bible Commentary and other study resources. Search the full text and jump straight to the page you need.</p>
-          </div>
           <div className="bs-stats">
             <span className="bs-stat"><Icon name="book" />{commentaries.length} commentaries</span>
             <span className="bs-stat"><Icon name="file" />{totalPages.toLocaleString()} indexed pages</span>

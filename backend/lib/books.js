@@ -12,11 +12,35 @@ export const BOOK_TABS = [
   { key: 'youth', label: 'Youth' },
 ]
 
-// Canonical audiences for a book; missing/empty/unrecognized means General.
+const ALL_AUDIENCES = ['general', 'women', 'ministries', 'youth']
+
+// Canonical audiences for a book; missing/empty/unrecognized means
+// General, an explicit all/everyone tag means every audience. Values
+// may be labels, legacy spellings or comma lists ("Women, Youth").
 export function normalizeAudiences(audiences) {
   const list = Array.isArray(audiences) ? audiences : audiences ? [audiences] : []
-  const normalized = [...new Set(list.map(normalizeConferenceKey).filter(Boolean))]
-  return normalized.length ? normalized : ['general']
+  const normalized = new Set()
+  for (const value of list) {
+    const tokens = String(value || '').toLowerCase().split(/[^a-z]+/).filter(Boolean)
+    for (const token of tokens) {
+      if (token === 'all' || token === 'everyone' || token === 'any') {
+        ALL_AUDIENCES.forEach((key) => normalized.add(key))
+      } else {
+        const key = normalizeConferenceKey(token === 'ladies' || token === 'lady' ? 'women' : token)
+        if (key) normalized.add(key)
+      }
+    }
+  }
+  return normalized.size ? [...normalized] : ['general']
+}
+
+// Honest per-tab counts for the current search over the full DB set:
+// each count is exactly what selecting that tab would return.
+export function bookTabsWithCounts(books, search = '') {
+  return BOOK_TABS.map((tab) => ({
+    ...tab,
+    count: filterBooks(books, { audience: tab.key, search }).length,
+  }))
 }
 
 // Tab + search filter over the full book set. 'all' (or no audience)

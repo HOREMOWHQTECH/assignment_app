@@ -147,6 +147,7 @@ export default function Dashboard() {
                   type="button"
                   className={`dash-conference${selection === conference.key ? ' selected' : ''}`}
                   aria-pressed={selection === conference.key}
+                  aria-label={`${conference.label}, ${pctText(conference.percent)}, ${conference.logged} of ${conference.target}, ${conference.remaining} to go`}
                   onClick={() => setSelection(conference.key)}
                 >
                   <span className="dash-conference-top">

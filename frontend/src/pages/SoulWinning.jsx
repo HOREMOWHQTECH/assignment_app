@@ -100,13 +100,9 @@ export default function SoulWinning() {
   }
 
   return (
-    <AppShell>
+    <AppShell title="Soul Winning">
       <main>
         <div className="bs-head">
-          <div>
-            <h1>Soul Winning</h1>
-            <p className="sub">Record souls won and track progress toward each event target.</p>
-          </div>
           <div className="bs-stats">
             <span className="bs-stat"><Icon name="star" />{souls.length} souls</span>
           </div>

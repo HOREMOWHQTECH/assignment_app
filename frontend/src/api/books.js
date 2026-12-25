@@ -24,17 +24,16 @@ export function useBooksQuery() {
   })
 }
 
-// Library screen: server-side search + audience tab over ALL admin DB
-// books (tabs All/General/Women/Ministers/Youth for everyone).
-export function useBooksLibrary({ search = '', audience = 'all' } = {}) {
-  const params = new URLSearchParams()
-  if (search.trim()) params.set('search', search.trim())
-  if (audience && audience !== 'all') params.set('audience', audience)
-  const query = params.toString()
+// Library screen: ALL admin DB books in one fetch (no audience/search
+// params, no limit); tab + search filtering runs client-side over that
+// full set (lib/bookFilter.js) so counts stay honest and a tab click
+// never resets while a refetch is in flight.
+export function useBooksLibrary() {
   return useQuery({
-    queryKey: ['books', 'library', search.trim(), audience],
-    queryFn: () => api(`/books${query ? `?${query}` : ''}`),
-    staleTime: 30_000,
+    queryKey: ['books', 'library', 'all'],
+    queryFn: () => api('/books'),
+    staleTime: CATALOG_STALE_TIME_MS,
+    gcTime: CATALOG_GC_TIME_MS,
   })
 }
 

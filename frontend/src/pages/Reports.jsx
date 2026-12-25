@@ -76,13 +76,9 @@ export default function Reports() {
   }
 
   return (
-    <AppShell>
+    <AppShell title="Progress Report">
       <main>
         <div className="bs-head">
-          <div>
-            <h1>Progress Report</h1>
-            <p className="sub">Your combined score across every assignment — download or share your report sheet.</p>
-          </div>
           <div className="bs-stats">
             <button className="btn pri" type="button" onClick={download}><Icon name="plus" /> Download report</button>
             <button className="btn out" type="button" onClick={share}><Icon name="check" /> {copied ? 'Copied!' : 'Share'}</button>

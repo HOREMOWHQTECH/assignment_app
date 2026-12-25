@@ -35,20 +35,11 @@ export default function Messages() {
   const totalLogged = summary?.totalLogged ?? entries.length
 
   return (
-    <AppShell bare>
+    <AppShell
+      title="Messages"
+      headerActions={<span className="screen-pill">{loading ? '— logged' : `${totalLogged} logged`}</span>}
+    >
       <main className="screen">
-        <header className="screen-head">
-          <button
-            type="button"
-            className="dash-head-btn"
-            aria-label="Open menu"
-            onClick={() => window.dispatchEvent(new CustomEvent('horemow:menu'))}
-          >
-            <Icon name="menu" />
-          </button>
-          <h1>Messages</h1>
-          <span className="screen-pill">{loading ? '— logged' : `${totalLogged} logged`}</span>
-        </header>
 
         {loadError && (
           <div className="auth-err dash-error" role="alert">

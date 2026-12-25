@@ -149,15 +149,9 @@ export default function Overseer() {
   }
 
   return (
-    <AppShell>
+    <AppShell title="Overseer Monitoring">
       <main>
         <div className="bs-head">
-          <div>
-            <h1>Overseer Monitoring</h1>
-            <p className="sub">
-              Members in your scope{scope ? ` — ${[scope.country, scope.state, scope.zone].filter(Boolean).join(' · ')}` : ''}. Track their assignment progress and record paper forms.
-            </p>
-          </div>
           <div className="bs-stats">
             <span className="bs-stat"><Icon name="users" />{members.length} members</span>
           </div>

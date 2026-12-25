@@ -94,13 +94,9 @@ export default function Challenges() {
   const recent = [...(data?.recentDaily || [])].reverse()
 
   return (
-    <AppShell>
+    <AppShell title="Challenges">
       <main>
         <div className="bs-head">
-          <div>
-            <h1>Challenges</h1>
-            <p className="sub">Daily and weekly challenges built around the areas where you are falling behind.</p>
-          </div>
           <div className="bs-stats">
             <span className="bs-stat"><Icon name="flame" />{data?.streak ?? 0} day streak</span>
             {data?.week?.label && <span className="bs-stat"><Icon name="cal" />{data.week.label}</span>}
@@ -140,7 +136,6 @@ export default function Challenges() {
               transition={{ duration: 0.45, ease: 'easeOut', delay: 0.35 }}
             >
               <h2>This week</h2>
-              <p className="sub">Check in every day to keep your streak alive.</p>
               <div className="ch-days">
                 {recent.map((day, i) => (
                   <motion.span

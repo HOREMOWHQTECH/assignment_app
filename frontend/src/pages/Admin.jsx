@@ -155,13 +155,9 @@ export default function Admin() {
   }
 
   return (
-    <AppShell>
+    <AppShell title="Admin">
       <main>
         <div className="bs-head">
-          <div>
-            <h1>Admin</h1>
-            <p className="sub">Control the content and benchmarks across the app.</p>
-          </div>
           <div className="bs-stats">
             <span className="bs-stat"><Icon name="book" />{allBooks.length} books</span>
             <span className="bs-stat"><Icon name="check" />{bibleBooks.length} bible books</span>

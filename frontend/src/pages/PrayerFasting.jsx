@@ -5,6 +5,7 @@ import Icon from '../components/Icon.jsx'
 import DeleteButton from '../components/DeleteButton.jsx'
 import { AUDIENCES, visibleAudiences } from '../data/messages.js'
 import { pctText } from '../lib/format.js'
+import { dayStreak } from '../lib/streak.js'
 import { usePrayerSessions } from '../api/prayer.js'
 import { useFastingEntries } from '../api/fasting.js'
 import { usePrayerTargets, useFastingTargets } from '../api/admin.js'
@@ -102,7 +103,6 @@ function ConferenceCard({ conference }) {
   return (
     <section className="admin-section">
       <h2>Conference goal — {conference.label}</h2>
-      <p className="sub">Your {roleLabel} target for this conference.</p>
       <div className="bench-grid">
         <div className={`bench-card${prayer.percent >= 100 ? ' done' : ''}`}>
           <div className="bench-top"><span className="bench-label">Target</span><span className="bench-count">{fmtHours(prayer.target)}</span></div>
@@ -254,38 +254,15 @@ export default function PrayerFasting() {
   }
 
   return (
-    <AppShell>
+    <AppShell title="Prayer & Fasting">
       <main>
         <div className="bs-head">
-          <div>
-            <h1>Prayer &amp; Fasting</h1>
-            <p className="sub">Log your prayer time — use the timer or enter hours and minutes manually. The admin sets a daily target for leaders and members.</p>
-          </div>
           <div className="bs-stats">
             <span className="bs-stat"><Icon name="flame" />{fmtDuration(totalSeconds)} prayed</span>
             <span className="bs-stat"><Icon name="check" />{sessions.length} sessions</span>
+            <span className="bs-stat"><Icon name="flame" />{dayStreak(sessions.map((session) => session.date))} day streak</span>
           </div>
         </div>
-
-        <div className="bench-grid">
-          <div className={`bench-card${todayDone ? ' done' : ''}`}>
-            <div className="bench-top">
-              <span className="bench-label">Today — {roleLabel} target</span>
-              <span className="bench-count">{fmtDuration(todayMinutes * 60)} / {fmtHours(dailyTarget)}</span>
-            </div>
-            <div className="book-bar"><i style={{ width: `${todayPct}%` }} /></div>
-            <span className="bench-hint">{dailyTarget === 0 ? `No daily prayer target has been set for ${roleKey}.` : todayDone ? 'Daily prayer target reached!' : `${todayPct}% of today's target · ${fmtHours(Math.max(0, dailyTarget - todayMinutes))} remaining`}</span>
-          </div>
-          <div className={`bench-card${yearDone ? ' done' : ''}`}>
-            <div className="bench-top">
-              <span className="bench-label">This year — {roleLabel} target</span>
-              <span className="bench-count">{fmtDuration(creditedMinutes * 60)} / {fmtHours(yearlyTarget)}</span>
-            </div>
-            <div className="book-bar"><i style={{ width: `${yearlyPct}%` }} /></div>
-            <span className="bench-hint">{yearlyTarget === 0 ? 'No yearly prayer target has been set.' : yearDone ? 'Year target reached!' : `${yearlyPct}% of the yearly target`}</span>
-          </div>
-        </div>
-        {extraMinutes > 0.5 && <p className="sub" style={{ marginTop: 8 }}>{fmtHours(extraMinutes)} of extra prayer is kept in your record, but it does not count ahead or cover a missed day.</p>}
 
         {Array.isArray(report?.conferences) && report.conferences.length > 0
           ? report.conferences.map((c) => <ConferenceCard key={c.key} conference={c} />)
@@ -296,7 +273,6 @@ export default function PrayerFasting() {
 
         <section className="admin-section" style={{ marginTop: 16 }}>
           <h2>Fasting this month</h2>
-          <p className="sub">Log each completed fast. Monthly targets are set per event by the admin.</p>
           <div className="bench-grid">
             <div className={`bench-card${fastTarget > 0 && fastPct >= 100 ? ' done' : ''}`}>
               <div className="bench-top">
@@ -346,7 +322,6 @@ export default function PrayerFasting() {
         <div className="prayer-grid">
           <section className="admin-section prayer-timer-card">
             <h2>Prayer timer</h2>
-            <p className="sub">Start the timer while you pray — it saves automatically when you stop.</p>
             <div className="timer-display">{fmtClock(seconds)}</div>
             <div className="timer-controls">
               {!running ? (
@@ -366,7 +341,6 @@ export default function PrayerFasting() {
 
           <section className="admin-section">
             <h2>Log manually</h2>
-            <p className="sub">Already prayed? Enter the hours and minutes. It counts toward the same daily target.</p>
             <form className="msg-form" onSubmit={submitManual}>
               <input type="number" min="0" step="1" placeholder="Hours" value={manual.hours} onChange={(e) => setManual((f) => ({ ...f, hours: e.target.value }))} style={{ maxWidth: 110 }} />
               <input type="number" min="0" max="59" step="1" placeholder="Minutes" value={manual.minutes} onChange={(e) => setManual((f) => ({ ...f, minutes: e.target.value }))} style={{ maxWidth: 110 }} />

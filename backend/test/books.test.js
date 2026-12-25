@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BOOK_TABS, booksSummary, filterBooks, normalizeAudiences } from '../lib/books.js'
+import { BOOK_TABS, bookTabsWithCounts, booksSummary, filterBooks, normalizeAudiences } from '../lib/books.js'
 import { serializeBook } from '../lib/serialize.js'
 
 const BOOKS = [
@@ -70,4 +70,22 @@ test('serializeBook: audiences default to general, real author/cover kept', () =
     ['ministries', 'women'],
   )
   assert.deepEqual(normalizeAudiences(undefined), ['general'])
+})
+
+test('normalizeAudiences: casing, comma lists and all/everyone tags', () => {
+  assert.deepEqual(normalizeAudiences(['Women', 'Youths']), ['women', 'youth'])
+  assert.deepEqual(normalizeAudiences('general, youth'), ['general', 'youth'])
+  assert.deepEqual(normalizeAudiences(['all']), ['general', 'women', 'ministries', 'youth'])
+  assert.deepEqual(normalizeAudiences(['ladies']), ['women'])
+})
+
+test('bookTabsWithCounts: honest counts per tab, search combined', () => {
+  assert.deepEqual(
+    bookTabsWithCounts(BOOKS).map((t) => [t.key, t.count]),
+    [['all', 7], ['general', 3], ['women', 2], ['ministries', 2], ['youth', 1]],
+  )
+  assert.deepEqual(
+    bookTabsWithCounts(BOOKS, 'alias').map((t) => t.count),
+    [1, 0, 1, 1, 0],
+  )
 })

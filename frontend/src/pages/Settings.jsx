@@ -215,15 +215,8 @@ export default function Settings() {
   }
 
   return (
-    <AppShell>
+    <AppShell title="Settings">
       <main>
-        <div className="bs-head">
-          <div>
-            <h1>Settings</h1>
-            <p className="sub">Manage your profile, appearance and data.</p>
-          </div>
-        </div>
-
         {msg && <p className="bench-hint" style={{ color: 'var(--accent)', marginBottom: 14 }}>{msg}</p>}
 
         <Section title="Profile" sub="Update the details you registered with. These appear on your dashboard and reports.">
