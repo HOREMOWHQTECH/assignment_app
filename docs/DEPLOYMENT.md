@@ -51,3 +51,37 @@ Pushed ≠ deployed ≠ device-verified. Check the live dashboard on a phone
 assignments, bottom nav Home/Books/mic/Messages/Settings) signed in as a
 man (no Women card/option) and as a woman (Women present), and confirm a
 conference with no admin target shows "—" rather than 0%.
+
+## CI workflow (paste-ready)
+
+The GitHub integration could not push `.github/workflows/ci.yml`
+(403 on workflow files). Create that file in the GitHub UI with:
+
+```yaml
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Clean install backend
+        run: npm --prefix backend ci
+      - name: Clean install frontend
+        run: npm --prefix frontend ci
+      - name: Tests
+        run: npm test
+      - name: Frontend build
+        run: npm run build
+```
