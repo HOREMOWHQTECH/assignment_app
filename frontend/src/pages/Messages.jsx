@@ -24,22 +24,22 @@ export default function Messages() {
       return
     }
     setError('')
+    const submitted = { title: form.title.trim(), speaker: form.speaker.trim() }
+    // Optimistic: entry + KPI cards move now, form clears now;
+    // failure rolls back (toast) and restores the typed values.
+    setForm({ title: '', speaker: '' })
     try {
-      await add({ title: form.title.trim(), speaker: form.speaker.trim() })
-      setForm({ title: '', speaker: '' })
+      await add(submitted)
     } catch (err) {
+      setForm(submitted)
       setError(errorMessage(err))
     }
   }
 
   const conferences = summary?.conferences || []
-  const totalLogged = summary?.totalLogged ?? entries.length
 
   return (
-    <AppShell
-      title="Messages"
-      headerActions={<span className="screen-pill">{loading ? '— logged' : `${totalLogged} logged`}</span>}
-    >
+    <AppShell title="Messages">
       <main className="screen">
 
         {loadError && (
@@ -88,7 +88,7 @@ export default function Messages() {
               <span className="msg-row-icon"><Icon name="play" /></span>
               <span className="msg-row-text">
                 <strong>{message.title}</strong>
-                <span>{message.speaker}</span>
+                <span>{message.speaker}{message.pending ? ' · Saving…' : ''}</span>
               </span>
               <span className="msg-row-date">{formatDate(message.date)}</span>
               <DeleteButton

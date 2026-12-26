@@ -361,7 +361,9 @@ export function overallAssignmentPercent(components) {
     weighted += Math.min(100, Math.max(0, entry.percent)) * weight
     weights += weight
   }
-  return weights ? Math.round(weighted / weights) : null
+  // One decimal: early progress (e.g. 2/100 messages alone = 0.3%)
+  // must visibly move the dashboard instead of rounding to 0%.
+  return weights ? Math.round((weighted / weights) * 10) / 10 : null
 }
 
 // Goal line under the hero: shown only below 50%. Empty at/above 50%

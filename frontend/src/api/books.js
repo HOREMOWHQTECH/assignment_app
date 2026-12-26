@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, apiBlob, enc} from './client.js'
+import {
+  KPI_PREFIXES,
+  applyKpiDelta,
+  beginOptimistic,
+  newClientId,
+  restoreCaches,
+  rollbackOptimistic,
+} from './optimistic.js'
+import { booksDelta } from '../lib/optimistic.js'
 
 export function bookStats(progress, books = []) {
   const ids = new Set((books || []).map((book) => book.id).filter(Boolean))
@@ -107,27 +116,105 @@ export function useBookProgress() {
     queryFn: async () => (await api('/books/progress')).progress,
   })
 
-  const updateMutation = useMutation({
-    mutationFn: ({ bookId, patch }) => api(`/books/${enc(bookId)}/progress`, {
-      method: 'PATCH',
-      body: patch,
-    }),
-    onSuccess: (data, variables) => {
-      queryClient.setQueryData(PROGRESS_KEY, (old) => ({ ...old, [variables.bookId]: data }))
-      if (variables.patch?.completed !== undefined || Number(variables.patch?.percent) >= 100) {
-        invalidateBookCounts(queryClient)
+  const bookTitle = (bookId) => {
+    for (const prefix of [['books', 'library'], BOOKS_KEY]) {
+      for (const [, data] of queryClient.getQueriesData({ queryKey: prefix })) {
+        const list = Array.isArray(data) ? data : data?.books
+        const found = (list || []).find((book) => String(book.id) === String(bookId))
+        if (found?.title) return found.title
       }
-    },
+    }
+    return ''
+  }
+
+  // Optimistic completion: progress, library counts (derived from
+  // progress), 2027 required-books KPI per conference, dashboard and
+  // goal move in the same frame. Failure rolls back + error toast
+  // (plain reading-position saves roll back silently — no toast spam
+  // on every page turn). Offline completion writes queue under a
+  // stable Idempotency-Key and keep the optimistic state. Mutations
+  // share one scope so Done/Undo/read-to-100% apply in tap order.
+  const applyProgress = async ({ bookId, patch, clientId }) => {
+    const before = queryClient.getQueryData(PROGRESS_KEY)?.[bookId] || {}
+    const next = { ...before }
+    if (patch.percent !== undefined) {
+      next.percent = Math.min(100, Math.max(0, Number(patch.percent) || 0))
+      if (next.percent >= 100) next.completed = true
+    }
+    if (patch.completed !== undefined) {
+      next.completed = Boolean(patch.completed)
+      next.percent = next.completed ? 100 : Math.min(next.percent || 0, 99)
+    }
+    if (patch.page !== undefined) next.page = patch.page
+    if (patch.chapter !== undefined) next.chapter = patch.chapter
+    next.lastRead = Date.now()
+    const completionChanged = Boolean(before.completed) !== Boolean(next.completed)
+    const context = await beginOptimistic(
+      queryClient,
+      [PROGRESS_KEY, ...KPI_PREFIXES],
+      () => {
+        queryClient.setQueryData(PROGRESS_KEY, (old) => ({
+          ...(old || {}),
+          [bookId]: next,
+        }))
+        if (completionChanged) {
+          applyKpiDelta(
+            queryClient,
+            'books',
+            booksDelta(bookTitle(bookId), next.completed ? 1 : -1),
+          )
+        }
+      },
+    )
+    return { ...context, completionChanged, clientId }
+  }
+
+  const settleProgress = (data, variables, context) => {
+    if (data?.queued) return
+    if (data && typeof data === 'object' && 'completed' in data) {
+      queryClient.setQueryData(PROGRESS_KEY, (old) => ({
+        ...(old || {}),
+        [variables.bookId]: data,
+      }))
+    }
+    if (context?.completionChanged) invalidateBookCounts(queryClient)
+  }
+
+  const failProgress = (error, _variables, context) => {
+    if (context?.completionChanged) {
+      rollbackOptimistic(queryClient, context, error, 'Could not save that book progress.')
+    } else {
+      // Reading position: roll back quietly.
+      restoreCaches(queryClient, context?.snapshot)
+    }
+  }
+
+  const updateMutation = useMutation({
+    retry: false,
+    scope: { id: 'book-progress' },
+    mutationFn: ({ bookId, patch, clientId }) =>
+      api(`/books/${enc(bookId)}/progress`, {
+        method: 'PATCH',
+        body: patch,
+        headers: { 'Idempotency-Key': clientId },
+      }),
+    onMutate: applyProgress,
+    onSuccess: settleProgress,
+    onError: failProgress,
   })
   const completeMutation = useMutation({
-    mutationFn: ({ bookId, completed }) => api(`/books/${enc(bookId)}/complete`, {
-      method: 'POST',
-      body: { completed },
-    }),
-    onSuccess: (data, variables) => {
-      queryClient.setQueryData(PROGRESS_KEY, (old) => ({ ...old, [variables.bookId]: data }))
-      invalidateBookCounts(queryClient)
-    },
+    retry: false,
+    scope: { id: 'book-progress' },
+    mutationFn: ({ bookId, completed, clientId }) =>
+      api(`/books/${enc(bookId)}/complete`, {
+        method: 'POST',
+        body: { completed },
+        headers: { 'Idempotency-Key': clientId },
+      }),
+    onMutate: ({ bookId, completed, clientId }) =>
+      applyProgress({ bookId, patch: { completed }, clientId }),
+    onSuccess: settleProgress,
+    onError: failProgress,
   })
 
   const updateMutateRef = useRef(updateMutation.mutateAsync)
@@ -137,8 +224,15 @@ export function useBookProgress() {
 
   // Keep callbacks referentially stable across mutation pending/success transitions
   // so consumer effects depending on `update` never re-trigger in an infinite loop.
-  const update = useCallback((bookId, patch) => updateMutateRef.current({ bookId, patch }), [])
-  const markCompleted = useCallback((bookId, completed = true) => completeMutateRef.current({ bookId, completed }), [])
+  const update = useCallback(
+    (bookId, patch) => updateMutateRef.current({ bookId, patch, clientId: newClientId() }),
+    [],
+  )
+  const markCompleted = useCallback(
+    (bookId, completed = true) =>
+      completeMutateRef.current({ bookId, completed, clientId: newClientId() }),
+    [],
+  )
 
   return {
     progress: query.data || {},

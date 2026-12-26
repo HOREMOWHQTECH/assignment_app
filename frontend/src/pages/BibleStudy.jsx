@@ -16,7 +16,7 @@ const TABS = [
   { key: 'all', label: 'All Books' },
 ]
 
-function BookRow({ book, chapters, scope, saving, onCycle, onToggleComplete }) {
+function BookRow({ book, chapters, scope, onCycle, onToggleComplete }) {
   const [open, setOpen] = useState(false)
   const done = doneCount(chapters)
   const pct = bookPercent(book, chapters)
@@ -45,7 +45,6 @@ function BookRow({ book, chapters, scope, saving, onCycle, onToggleComplete }) {
         <button
           className={`bs-book-toggle${complete ? ' on' : ''}`}
           type="button"
-          disabled={saving}
           aria-pressed={complete}
           aria-label={
             complete
@@ -75,8 +74,7 @@ function BookRow({ book, chapters, scope, saving, onCycle, onToggleComplete }) {
                     key={ch}
                     className={`bs-ch${status ? ` ${status}` : ''}`}
                     type="button"
-                    disabled={saving}
-                    onClick={() => onCycle(book.name, ch, scope)}
+                              onClick={() => onCycle(book.name, ch, scope)}
                     title={`Chapter ${ch} — tap to cycle: not started → done → in progress`}
                     aria-label={`${book.name} chapter ${ch}${status ? `, ${status}` : ''}`}
                   >
@@ -97,7 +95,6 @@ export default function BibleStudy() {
     progress,
     commentaryProgress,
     assignment: progressAssignment,
-    saving,
     cycleChapter,
     setBookComplete,
   } = useBibleProgress()
@@ -211,7 +208,6 @@ export default function BibleStudy() {
               book={book}
               chapters={activeProgress[book.name] || {}}
               scope={scope}
-              saving={saving}
               onCycle={cycleChapter}
               onToggleComplete={setBookComplete}
             />

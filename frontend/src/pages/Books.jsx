@@ -26,7 +26,6 @@ export default function Books() {
   const counts = bookTabCounts(allBooks, debouncedSearch)
   const summary = library.data?.summary || null
   const { progress, markCompleted, loading: progressLoading } = useBookProgress()
-  const [pendingId, setPendingId] = useState(null)
   const covers = useBookCovers(books)
 
   // Library counts derive from live progress over ALL Admin DB
@@ -51,14 +50,12 @@ export default function Books() {
   const audienceLabel =
     report?.assignment2027?.audience === 'youth' ? 'Youth' : 'Adult'
   const toggleCompleted = async (bookId, completedValue) => {
-    if (pendingId) return
-    setPendingId(bookId)
+    // Optimistic: row + library/KPI counts move now; failure rolls
+    // back with an error toast (see useBookProgress).
     try {
       await markCompleted(bookId, completedValue)
     } catch {
-      // Row state stays as the server has it; counts never guess.
-    } finally {
-      setPendingId(null)
+      // Already rolled back + toasted.
     }
   }
 
@@ -163,7 +160,6 @@ export default function Books() {
                       <button
                         type="button"
                         className="book-row-completed"
-                        disabled={pendingId === book.id}
                         onClick={() => toggleCompleted(book.id, false)}
                         title="Unmark as completed"
                         aria-label={`Unmark ${book.title} as completed`}
@@ -174,7 +170,6 @@ export default function Books() {
                       <button
                         type="button"
                         className="book-row-done"
-                        disabled={pendingId === book.id}
                         onClick={() => toggleCompleted(book.id, true)}
                         title="Mark as completed (e.g. finished the hard copy)"
                       >

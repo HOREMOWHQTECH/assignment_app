@@ -1426,3 +1426,56 @@ main.screen { padding-top: 16px; }
 .books-kpi-head span { color: var(--muted); font-size: 12.5px; font-weight: 600; }
 button.book-row-completed { border: 0; background: transparent; font: inherit; cursor: pointer; padding: 8px 4px; }
 button.book-row-completed:disabled, .book-row-done:disabled { opacity: .55; cursor: default; }
+
+/* ---- Messages: compact pure-white log form/list, KPI cards carry
+   the counts (no header "N logged" pill). Delete aligns with the
+   row text baseline, fixed size, never pushes the date. ---- */
+.msg-log-card {
+  gap: 10px; margin-top: 12px; padding: 14px;
+  border-radius: 16px; background: #fff;
+}
+.msg-log-card h2 { font-size: 16px; }
+.msg-log-card input {
+  height: 46px; padding: 0 14px; border-radius: 12px;
+  background: #fff; font-size: 15px;
+}
+.msg-log-btn { height: 46px; border-radius: 12px; font-size: 15px; }
+.msg-log-btn .i { width: 18px; height: 18px; }
+.msg-log-note { font-size: 12.5px; }
+.msg-list-new { gap: 8px; }
+.msg-row {
+  gap: 12px; padding: 11px 12px; border-radius: 14px; background: #fff;
+}
+.msg-row-icon { width: 40px; height: 40px; border-radius: 11px; }
+.msg-row-icon .i { width: 18px; height: 18px; }
+.msg-row-text { flex: 1 1 auto; line-height: 1.3; }
+.msg-row-text strong { font-size: 14.5px; }
+.msg-row-text span { font-size: 12.5px; }
+.msg-row-date { font-size: 12.5px; }
+.msg-row .delete-button {
+  flex: none; align-self: center; margin-left: auto;
+  width: 36px; height: 36px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.msg-row-date + .delete-button { margin-left: 0; }
+.msg-empty { background: #fff; border-radius: 14px; padding: 20px 14px; }
+[data-theme='dark'] .msg-log-card,
+[data-theme='dark'] .msg-row,
+[data-theme='dark'] .msg-empty { background: var(--surface); }
+[data-theme='dark'] .msg-log-card input { background: var(--soft); }
+@media (max-width: 640px) {
+  .msg-log-card { padding: 13px; }
+  .msg-row { padding: 10px 11px; gap: 10px; }
+  .msg-row-icon { width: 38px; height: 38px; }
+}
+
+/* Error toast (optimistic rollback) */
+#app-toast {
+  position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  transform: translate(-50%, 16px); opacity: 0; pointer-events: none;
+  max-width: min(92vw, 440px); padding: 11px 16px; border-radius: 12px;
+  background: #7a1f1a; color: #fff; font-weight: 700; font-size: 13.5px;
+  line-height: 1.35; text-align: center; transition: .2s; z-index: 60;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .25);
+}
+#app-toast.on { opacity: 1; transform: translate(-50%, 0); }

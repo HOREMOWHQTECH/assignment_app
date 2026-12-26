@@ -68,21 +68,21 @@ test('role rates and hours prayed/left/percent per conference', () => {
   const sessions = [
     { minutes: 60, date: '2027-01-01T06:00:00Z' },
     { minutes: 180, date: '2027-01-02T06:00:00Z' }, // extra not banked over daily rate
-    { minutes: 60, date: '2026-12-31T06:00:00Z' }, // before counting period
+    { minutes: 60, date: '2026-12-31T06:00:00Z' }, // before periodStart: logged prayer still counts
     { minutes: 60, date: '2027-04-06T06:00:00Z' }, // conference day: too late for Women
   ]
   const member = computeTargets2027({
     user: { role: 'member', gender: 'female' }, sessions, now: new Date('2027-04-10T00:00:00Z'),
   })
   const women = member.conferences.find((c) => c.key === 'women')
-  assert.equal(women.prayer.hoursPrayed, 2) // 60 + capped 60
-  assert.equal(women.prayer.rawHoursPrayed, 4)
+  assert.equal(women.prayer.hoursPrayed, 3) // Dec 31 + Jan 1 + capped Jan 2
+  assert.equal(women.prayer.rawHoursPrayed, 5)
   assert.equal(women.prayer.targetHours, 95)
-  assert.equal(women.prayer.hoursLeft, 93)
-  assert.equal(women.prayer.percent, 2)
+  assert.equal(women.prayer.hoursLeft, 92)
+  assert.equal(women.prayer.percent, 3)
   // The April session does count toward General.
   const general = member.conferences.find((c) => c.key === 'general')
-  assert.equal(general.prayer.hoursPrayed, 3)
+  assert.equal(general.prayer.hoursPrayed, 4)
 
   const leader = computeTargets2027({
     user: { role: 'leader', gender: 'female' }, sessions, now: new Date('2027-04-10T00:00:00Z'),
@@ -90,7 +90,7 @@ test('role rates and hours prayed/left/percent per conference', () => {
   const leaderWomen = leader.conferences.find((c) => c.key === 'women')
   assert.equal(leaderWomen.prayer.targetHours, 142.5)
   assert.equal(leaderWomen.prayer.dailyMinutes, 90)
-  assert.equal(leaderWomen.prayer.hoursPrayed, 2.5) // 60 + capped 90
+  assert.equal(leaderWomen.prayer.hoursPrayed, 3.5) // 60 + 60 + capped 90
 })
 
 test('milestones: books/messages/bible/fasting/souls per conference', () => {
@@ -252,4 +252,63 @@ test('books KPI: unmarking drops logged/percent; youth target stays 10', () => {
   assert.equal(g(marked).percent, 10)
   assert.equal(g(unmarked).logged, 0)
   assert.equal(g(unmarked).percent, 0)
+})
+
+test('2 messages logged in Dec 2026 count: General 2/100 2%, Ministers/Youth 2/60', () => {
+  // Chris screenshot regression: "2 logged" header but KPI cards
+  // 0/100 and 0/60 because counting excluded pre-2027 entries.
+  const messages = [
+    { title: 'A', speaker: 'S', date: '2026-12-25T10:00:00Z' },
+    { title: 'B', speaker: 'S', date: '2026-12-26T10:00:00Z' },
+  ]
+  const now = new Date('2026-12-26T12:00:00Z')
+  const man = computeTargets2027({ user: { role: 'member', gender: 'male' }, messages, now })
+  const byKey = Object.fromEntries(man.conferences.map((c) => [c.key, c]))
+  assert.deepEqual(
+    (({ logged, target, remaining, percent }) => ({ logged, target, remaining, percent }))(
+      component(byKey.general, 'messages'),
+    ),
+    { logged: 2, target: 100, remaining: 98, percent: 2 },
+  )
+  for (const key of ['ministries', 'youth']) {
+    assert.equal(component(byKey[key], 'messages').logged, 2, key)
+    assert.equal(component(byKey[key], 'messages').target, 60, key)
+    assert.equal(component(byKey[key], 'messages').percent, 3, key)
+  }
+  // Dashboard moves: conference % and the General overall (hero
+  // formula) are above the empty baseline.
+  const empty = computeTargets2027({ user: { role: 'member', gender: 'male' }, now })
+  const emptyGeneral = empty.conferences.find((c) => c.key === 'general')
+  assert.ok(byKey.general.percent > emptyGeneral.percent)
+  assert.ok(byKey.ministries.percent > 0)
+  // A woman also sees Women 2/30.
+  const woman = computeTargets2027({
+    user: { role: 'member', gender: 'female' }, messages, now,
+  })
+  const women = woman.conferences.find((c) => c.key === 'women')
+  assert.equal(component(women, 'messages').logged, 2)
+  assert.equal(component(women, 'messages').target, 30)
+})
+
+test('logged counts: fasting/souls before periodStart count; future and on/after start do not', () => {
+  const result = computeTargets2027({
+    user: { role: 'member', gender: 'female' },
+    fasts: [{ date: '2026-12-20T00:00:00Z' }, { date: '2027-04-06T00:00:00Z' }],
+    souls: [
+      { date: '2026-12-21T00:00:00Z', tag: 'standing' },
+      { date: '2027-01-01T00:00:00Z', tag: 'none' },
+    ],
+    messages: [
+      { date: '2027-04-06T00:00:00Z' }, // Women start day: too late for Women
+      { date: '2027-12-20T00:00:00Z' }, // future vs now: counts nowhere yet
+    ],
+    now: new Date('2027-05-01T00:00:00Z'),
+  })
+  const byKey = Object.fromEntries(result.conferences.map((c) => [c.key, c]))
+  assert.equal(component(byKey.women, 'fasting').logged, 1)
+  assert.equal(component(byKey.general, 'fasting').logged, 2)
+  assert.equal(component(byKey.women, 'souls').logged, 2)
+  assert.equal(component(byKey.women, 'souls').abiding, 1)
+  assert.equal(component(byKey.women, 'messages').logged, 0)
+  assert.equal(component(byKey.general, 'messages').logged, 1)
 })

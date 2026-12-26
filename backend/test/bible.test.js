@@ -110,21 +110,21 @@ test('Bible % counts in conference % and dashboard overall (hero)', () => {
     [31, 222, 14],
   )
   // Six equal-weighted components, only Bible scored above 0: 14/6 -> 2.
-  assert.equal(general.percent, 2)
-  assert.equal(overallAssignmentPercent(general.components), 2)
+  assert.equal(general.percent, 2.3) // 14/6, one decimal
+  assert.equal(overallAssignmentPercent(general.components), 2.3)
   const ministers = result.conferences.find((c) => c.key === 'ministries')
   assert.equal(bibleOf(result, 'ministries').percent, 26)
-  assert.equal(ministers.percent, 4) // 26/6
+  assert.equal(ministers.percent, 4.3) // 26/6
   assert.ok(!result.conferences.some((c) => c.key === 'women'))
 
-  // Full range complete: Bible 100% lifts overall to 100/6 -> 17 alone.
+  // Full range complete: Bible 100% lifts overall to 100/6 -> 16.7 alone.
   let full = []
   for (const name of ['Proverbs', 'Ecclesiastes', 'Song of Solomon', 'Isaiah', 'Jeremiah', 'Lamentations', 'Ezekiel']) {
     full = applyBookCompletion(full, canonicalBook(name), true)
   }
   const done = computeTargets2027({ user: man, bibleEntries: full, now: NOW })
   assert.equal(bibleOf(done, 'general').percent, 100)
-  assert.equal(done.conferences.find((c) => c.key === 'general').percent, 17)
+  assert.equal(done.conferences.find((c) => c.key === 'general').percent, 16.7)
 })
 
 test('leaders commentary is separate progress, never mirrored, not in overall', () => {

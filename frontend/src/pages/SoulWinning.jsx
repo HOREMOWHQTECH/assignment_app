@@ -45,7 +45,7 @@ export default function SoulWinning() {
     }))
   }
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault()
     if (!form.name.trim() || !form.phone.trim()) {
       setError('Name and phone number are required.')
@@ -63,14 +63,20 @@ export default function SoulWinning() {
       tag: form.tag,
       events: form.events,
     }
-    if (editingId) {
-      update(editingId, payload)
-      setEditingId(null)
-    } else {
-      add(payload)
-    }
+    const wasEditing = editingId
+    const previousForm = form
+    setEditingId(null)
     setForm(emptyForm)
     setError('')
+    try {
+      if (wasEditing) await update(wasEditing, payload)
+      else await add(payload)
+    } catch (err) {
+      // Optimistic change already rolled back + toasted; restore input.
+      setEditingId(wasEditing)
+      setForm(previousForm)
+      setError(errorMessage(err))
+    }
   }
 
   const startEdit = (s) => {

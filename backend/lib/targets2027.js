@@ -3,11 +3,15 @@
 // `targets-2027` Setting merged over constants/targets2027.js defaults.
 //
 // Rules (docs/TARGETS_2027.md):
-// - Counting period starts periodStart (2027-01-01). Every conference
-//   target must be met BEFORE the conference starts, so an entry counts
-//   toward a conference only when periodStart <= date < conference
-//   startDate. Prayer target = daily rate x days from periodStart
-//   through the day before the start, inclusive.
+// - Targets derive from periodStart (2027-01-01): prayer target =
+//   daily rate x days from periodStart through the day before each
+//   conference start, inclusive; fasting/souls derive over the same
+//   span. Counting logged entries is different: what a user has
+//   actually logged counts toward every applicable conference it
+//   precedes — including entries logged before periodStart (early
+//   starters in Dec 2026 must see their 2 messages as 2/100, not
+//   0/100). Only future entries and entries on/after a conference
+//   start do not count toward that conference.
 // - Arrears are allowed (past days may be logged late) but never
 //   advance: future-dated prayer is rejected server-side
 //   (prayerDateProblem) and future entries never count here.
@@ -220,13 +224,16 @@ function sessionMinutes(entry) {
   return Number(entry?.minutes) || 0
 }
 
-// Credited prayer: per-day cap at the daily rate, inside the window.
-function creditedPrayerMinutes(sessions, dailyMinutes, fromMs, toMs) {
+// Credited prayer: per-day cap at the daily rate. Logged sessions
+// count whenever they were prayed (before periodStart included);
+// only future sessions and sessions on/after the conference start
+// are excluded for that conference.
+function creditedPrayerMinutes(sessions, dailyMinutes, toMs) {
   const perDay = new Map()
   let raw = 0
   for (const entry of sessions || []) {
     const time = entryTime(entry)
-    if (time === null || time < fromMs || time >= toMs) continue
+    if (time === null || time >= toMs) continue
     const minutes = sessionMinutes(entry)
     raw += minutes
     const day = new Date(time).toISOString().slice(0, 10)
@@ -239,10 +246,13 @@ function creditedPrayerMinutes(sessions, dailyMinutes, fromMs, toMs) {
   return { rawMinutes: raw, creditedMinutes: credited }
 }
 
-function countInWindow(entries, fromMs, toMs) {
+// Logged entries count toward a conference when they precede its
+// start (and are not future-dated, via toMs). There is deliberately
+// no lower bound: logging before periodStart still counts.
+function countLoggedBefore(entries, toMs) {
   return (entries || []).filter((entry) => {
     const time = entryTime(entry)
-    return time !== null && time >= fromMs && time < toMs
+    return time !== null && time < toMs
   }).length
 }
 
@@ -284,8 +294,6 @@ export function computeTargets2027({
   const prayerRole = prayerRoleOf(user)
   const isLeader = prayerRole === 'leaders'
   const visible = visibleConferenceKeys(user)
-  const periodStart = parseDay(config.periodStart)
-  const fromMs = periodStart ? periodStart.getTime() : 0
   const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime()
 
   // Distinct required titles (an Admin list with a duplicated title
@@ -328,7 +336,7 @@ export function computeTargets2027({
     const toMs = Math.min(start ? start.getTime() : nowMs, nowMs + 1)
 
     const { days, dailyMinutes, targetMinutes } = prayerTargetMinutes(config, key, prayerRole)
-    const prayer = creditedPrayerMinutes(sessions, dailyMinutes, fromMs, toMs)
+    const prayer = creditedPrayerMinutes(sessions, dailyMinutes, toMs)
     const hoursPrayed = round1(prayer.creditedMinutes / 60)
     const targetHours = round1(targetMinutes / 60)
 
@@ -377,10 +385,10 @@ export function computeTargets2027({
         }
       })
 
-    const soulLogged = countInWindow(souls, fromMs, toMs)
+    const soulLogged = countLoggedBefore(souls, toMs)
     const abiding = (souls || []).filter((soul) => {
       const time = entryTime(soul)
-      return soul.tag === 'standing' && time !== null && time >= fromMs && time < toMs
+      return soul.tag === 'standing' && time !== null && time < toMs
     }).length
 
     const components = [
@@ -393,7 +401,7 @@ export function computeTargets2027({
         targetHours,
         hoursLeft: round1(Math.max(0, targetMinutes - prayer.creditedMinutes) / 60),
       }),
-      component('fasting', 'Fasting', countInWindow(fasts, fromMs, toMs),
+      component('fasting', 'Fasting', countLoggedBefore(fasts, toMs),
         derivedFastingTarget(config, key), 'days'),
       component('books', 'Books', booksLogged, bookTarget, 'books', {
         completedRequired: completedRequired.length,
@@ -404,7 +412,7 @@ export function computeTargets2027({
         audioNote: config.audio?.note || '',
         listenRepeats: config.audio?.listenRepeats ?? 3,
       }),
-      component('messages', 'Messages', countInWindow(messages, fromMs, toMs),
+      component('messages', 'Messages', countLoggedBefore(messages, toMs),
         conference.messages, 'messages'),
       component('bible', 'Bible', bibleLogged, range.chapters, 'chapters', {
         from: conference.bibleFrom || '',

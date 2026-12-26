@@ -8,6 +8,7 @@ import { streamImage, streamPdf } from '../lib/gridfs.js'
 import { getCachedPagesWindow, scheduleBackgroundIndex } from '../lib/pdf-cache.js'
 import { integer } from '../lib/validation.js'
 import { serializeBook } from '../lib/serialize.js'
+import { idempotent } from '../lib/idempotency.js'
 import { bookTabsWithCounts, booksSummary, filterBooks, nextBookProgress } from '../lib/books.js'
 
 export const booksRouter = Router()
@@ -253,6 +254,7 @@ booksRouter.get(
 
 booksRouter.patch(
   '/:id/progress',
+  idempotent('book-progress'),
   asyncHandler(async (req, res) => {
     await findBook(req.params.id)
     const doc = await findProgress(req, req.params.id, true)
@@ -277,6 +279,7 @@ booksRouter.patch(
 
 booksRouter.post(
   '/:id/complete',
+  idempotent('book-complete'),
   asyncHandler(async (req, res) => {
     await findBook(req.params.id)
     const doc = await findProgress(req, req.params.id, true)

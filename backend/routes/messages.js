@@ -12,11 +12,15 @@ export const messagesRouter = Router()
 messagesRouter.use(protect)
 
 // A logged message counts toward ALL conferences applicable to the user
-// (Women only for female users/admins). Summary targets are the 2027
+// (Women only for female users/admins) that it precedes — including
+// messages logged before the 2027 periodStart (Dec 2026 early logging
+// counts: 2 logged = General 2/100, Ministers/Youth 2/60). Only
+// future-dated messages and messages on/after a conference start do
+// not count toward that conference. Summary targets are the 2027
 // per-conference message milestones (30/60/60/100 by default).
 async function summaryFor(user, totalLogged, messages = null) {
   const targets2027 = await getConfig('targets-2027')
-  const periodStart = new Date(`${targets2027.periodStart}T00:00:00.000Z`).getTime()
+  const now = Date.now()
   const benchmarks = {}
   const loggedByKey = {}
   for (const [key, conference] of Object.entries(targets2027.conferences || {})) {
@@ -25,7 +29,7 @@ async function summaryFor(user, totalLogged, messages = null) {
     loggedByKey[key] = messages
       ? messages.filter((entry) => {
           const time = new Date(entry.date).getTime()
-          return time >= periodStart && time < start
+          return Number.isFinite(time) && time <= now && time < start
         }).length
       : totalLogged
   }

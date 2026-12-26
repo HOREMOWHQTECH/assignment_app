@@ -118,7 +118,9 @@ an admin grants the role via `PATCH /admin/users/:id/role`.
 `summary = { totalLogged, conferences: [{ key, label, logged, target,
 remaining, percent }] }` for conferences applicable to the user (Women
 only female/admin). Targets are the 2027 milestones (30/60/60/100);
-`logged` counts messages in [2027-01-01, conference start).
+`logged` counts every logged message before that conference starts
+(logged before 2027 counts too — 2 logged in Dec 2026 = General
+2/100 2%, Ministers/Youth 2/60; future-dated does not count).
 `POST { title, speaker }` — the server assigns audiences itself: **a
 logged message counts toward ALL applicable conferences**, whatever tags
 the client sends, so each card's `logged` is the same total. Report and
@@ -150,13 +152,20 @@ and legacy target maps only contain conferences visible to the user
 ## Offline replay idempotency
 
 Create endpoints `POST /messages`, `/souls`, `/prayer/sessions`,
-`/fasting/entries`, `/logs` accept an `Idempotency-Key` header (stable
+`/fasting/entries`, `/logs` and set-state logging writes
+`POST /bible/progress`, `POST /books/:id/complete`,
+`PATCH /books/:id/progress` accept an `Idempotency-Key` header (stable
 per queued mutation). A completed key replays its original response
-instead of creating a duplicate; records expire after 30 days. Web and
-mobile offline queues both send this header on replay.
+instead of creating a duplicate / re-applying; records expire after
+30 days. Web and mobile offline queues both send this header on
+replay. Web logging is optimistic: UI/KPI/dashboard update instantly,
+roll back with an error toast on failure, and queue offline under
+that same key (deleting a still-queued entry drops it from the queue).
 
 ## Prayer — `POST /prayer/sessions`
 
 `{ seconds|minutes, events, date? }`. Arrears allowed, never advance:
-a future `date` is rejected 400; past dates are accepted and count
-from 2027-01-01 toward each conference they precede.
+a future `date` is rejected 400; past dates are accepted and logged
+prayer counts toward each conference it precedes (before 2027
+included; targets still derive from 2027-01-01). The same
+logged-counts rule applies to fasting and souls.

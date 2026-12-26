@@ -13,6 +13,7 @@ import {
   mergeBibleBooks,
 } from '../lib/bible.js'
 import { prayerRoleOf, resolveTargets2027 } from '../lib/targets2027.js'
+import { idempotent } from '../lib/idempotency.js'
 
 export const bibleRouter = Router()
 bibleRouter.use(protect)
@@ -141,9 +142,12 @@ const updateProgress = asyncHandler(async (req, res) => {
   res.json({ progress, commentaryProgress, recent, assignment })
 })
 
-bibleRouter.post('/progress', updateProgress)
-bibleRouter.post('/progress/book', updateProgress)
-bibleRouter.post('/log', updateProgress)
+// Idempotency-Key (web offline queue / retries) replays the stored
+// response instead of re-applying; the writes themselves are also
+// set-state, so a replay can never double-count a chapter.
+bibleRouter.post('/progress', idempotent('bible-progress'), updateProgress)
+bibleRouter.post('/progress/book', idempotent('bible-progress'), updateProgress)
+bibleRouter.post('/log', idempotent('bible-progress'), updateProgress)
 
 // ---------------------------------------------------------------------------
 // Scripture lookup for the book reader.

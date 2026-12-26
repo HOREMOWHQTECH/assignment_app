@@ -2,6 +2,15 @@ import { useCallback, useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client.js'
 import { bibleStats, nextChapterStatus } from '../lib/bible.js'
+import {
+  KPI_PREFIXES,
+  applyKpiDelta,
+  beginOptimistic,
+  invalidateKpi,
+  newClientId,
+  rollbackOptimistic,
+} from './optimistic.js'
+import { applyBibleAssignmentDelta, bibleDelta } from '../lib/optimistic.js'
 
 export { bibleStats }
 
@@ -58,9 +67,84 @@ export function useBibleProgress() {
     },
   })
 
+  // Optimistic chapter/book marks: progress, assignment milestones,
+  // per-conference Bible KPI, dashboard and goal move in the same
+  // frame. Failure rolls back + error toast. Offline marks queue
+  // under a stable Idempotency-Key (set-state writes, replay-safe)
+  // and keep the optimistic state. One mutation scope serializes
+  // marks in tap order so rapid taps cannot race the server doc.
   const mutation = useMutation({
-    mutationFn: (body) => api('/bible/progress', { method: 'POST', body }),
+    retry: false,
+    scope: { id: 'bible-progress' },
+    mutationFn: ({ clientId, ...body }) =>
+      api('/bible/progress', {
+        method: 'POST',
+        body,
+        headers: { 'Idempotency-Key': clientId },
+      }),
+    onMutate: async (variables) => {
+      const scope = variables.scope || 'bible'
+      const cached = queryClient.getQueryData(PROGRESS_KEY)
+      const progressMap =
+        scope === 'commentary' ? cached?.commentaryProgress : cached?.progress
+      const chapters = progressMap?.[variables.book] || {}
+      const change =
+        variables.completed !== undefined
+          ? { book: variables.book, completed: variables.completed }
+          : {
+              book: variables.book,
+              chapterDelta:
+                (variables.status === 'done' ? 1 : 0) -
+                (chapters[variables.chapter] === 'done' ? 1 : 0),
+            }
+      return beginOptimistic(
+        queryClient,
+        [PROGRESS_KEY, BOOKS_KEY, ...KPI_PREFIXES],
+        () => {
+          queryClient.setQueryData(PROGRESS_KEY, (old) => {
+            if (!old) return old
+            const field = scope === 'commentary' ? 'commentaryProgress' : 'progress'
+            const bookChapters = { ...(old[field]?.[variables.book] || {}) }
+            if (variables.completed !== undefined) {
+              const total =
+                old.assignment?.milestones
+                  ?.flatMap((m) => m.books || [])
+                  .find((b) => b.name === variables.book)?.chapters ||
+                queryClient
+                  .getQueryData(BOOKS_KEY)
+                  ?.books?.find((b) => b.name === variables.book)?.chapters ||
+                0
+              for (let ch = 1; ch <= total; ch += 1) {
+                if (variables.completed) bookChapters[ch] = 'done'
+                else delete bookChapters[ch]
+              }
+            } else if (variables.status) {
+              bookChapters[variables.chapter] = variables.status
+            } else {
+              delete bookChapters[variables.chapter]
+            }
+            return {
+              ...old,
+              [field]: { ...(old[field] || {}), [variables.book]: bookChapters },
+              assignment: applyBibleAssignmentDelta(old.assignment, change, scope),
+            }
+          })
+          queryClient.setQueryData(BOOKS_KEY, (old) =>
+            old
+              ? { ...old, assignment: applyBibleAssignmentDelta(old.assignment, change, scope) }
+              : old,
+          )
+          if (scope === 'bible') {
+            applyKpiDelta(queryClient, 'bible', bibleDelta(change, scope))
+          } else {
+            // Commentary moves its sub-progress + assignment row only.
+            applyKpiDelta(queryClient, 'bible', bibleDelta(change, scope))
+          }
+        },
+      )
+    },
     onSuccess: (data) => {
+      if (data?.queued) return
       queryClient.setQueryData(PROGRESS_KEY, (old) => ({
         progress: data.progress,
         commentaryProgress: data.commentaryProgress || old?.commentaryProgress || {},
@@ -72,11 +156,10 @@ export function useBibleProgress() {
           old ? { ...old, assignment: data.assignment } : old,
         )
       }
-      // Bible % counts in the dashboard hero/conferences and the
-      // detail-page KPI cards: refetch both after every mark/unmark.
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
-      queryClient.invalidateQueries({ queryKey: ['reports', 'summary'] })
+      invalidateKpi(queryClient)
     },
+    onError: (error, _variables, context) =>
+      rollbackOptimistic(queryClient, context, error, 'Could not save that Bible progress.'),
   })
 
   const cycleChapter = useCallback(
@@ -86,12 +169,15 @@ export function useBibleProgress() {
         scope === 'commentary'
           ? cached?.commentaryProgress?.[bookName]?.[chapter]
           : cached?.progress?.[bookName]?.[chapter]
-      return mutation.mutateAsync({
-        book: bookName,
-        chapter,
-        status: nextChapterStatus(current),
-        scope,
-      })
+      return mutation
+        .mutateAsync({
+          clientId: newClientId(),
+          book: bookName,
+          chapter,
+          status: nextChapterStatus(current),
+          scope,
+        })
+        .catch(() => {})
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [queryClient],
@@ -100,7 +186,9 @@ export function useBibleProgress() {
   // Shortcut: mark a whole book completed (all chapters) or unmark it.
   const setBookComplete = useCallback(
     (bookName, completed, scope = 'bible') =>
-      mutation.mutateAsync({ book: bookName, completed, scope }),
+      mutation
+        .mutateAsync({ clientId: newClientId(), book: bookName, completed, scope })
+        .catch(() => {}),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [queryClient],
   )

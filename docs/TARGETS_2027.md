@@ -1,10 +1,14 @@
 # HOREMOW 2027 assignment targets
 
 The assignment begins after the December 2026 General conference.
-**Prayer recording counts from 1 January 2027.** Every conference
-milestone must be met **before that conference starts** — an entry
-counts toward a conference only when `2027-01-01 <= date < conference
-start`. Targets are Admin-configurable (Admin → "2027 assignment
+**Targets derive from 1 January 2027** (prayer days, fasting/souls
+derivation). **Counting is different: what a user has actually logged
+counts** toward every applicable conference it precedes — including
+entries logged before 1 January 2027 (2 messages logged in December
+2026 = General 2/100, Ministers/Youth 2/60, never 0). Every
+conference milestone must be met **before that conference starts** —
+only future-dated entries and entries on/after a conference start do
+not count toward that conference. Targets are Admin-configurable (Admin → "2027 assignment
 targets", stored in the `targets-2027` Setting); the values below are
 the seeded defaults. Seeding is insert-only (`$setOnInsert`): deploys
 and re-seeds never overwrite Admin-customised values, and the defaults
@@ -70,7 +74,10 @@ goals, messages summary, config); a woman does. Admins see all four.
   the six-component overall). Bible percent counts in every
   conference percent and the dashboard hero overall.
 - **Messages.** 100/year, milestones above; a logged message counts
-  toward every applicable conference whose start it precedes.
+  toward every applicable conference whose start it precedes,
+  whenever it was logged (before 2027 included). The same
+  logged-counts rule applies to prayer (per-day credit cap still
+  applies), fasting and souls; books/Bible progress counts as-is.
 - **Fasting.** Twice a month, derived per conference period:
   `target = Σ over calendar months in [2027-01-01, conference start)
   of (2 for a full month, else round(2 × segmentDays / daysInMonth))`.
@@ -78,7 +85,7 @@ goals, messages summary, config); a woman does. Admins see all four.
 - **Souls.** 2 abiding/year, 1 per 6 months: none due before Women,
   1 before Ministers/Youth, both complete before General (explicit
   default 2, since General starts 14 Dec, not 31 Dec). All logged
-  souls in the window count; those tagged `standing` are also reported
+  souls before the conference start count; those tagged `standing` are also reported
   as `abiding`.
 - **Cannot read:** listen to the audio books and audio Bible at least
   **3 times** (note + repeat count are Admin-configurable and served

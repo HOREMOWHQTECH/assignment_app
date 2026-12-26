@@ -225,12 +225,16 @@ export default function PrayerFasting() {
     const value = Math.floor((accumulatedRef.current + (startedAtRef.current === null ? 0 : Date.now() - startedAtRef.current)) / 1000)
     if (value < 1) return resetTimer()
     setSaving(true)
+    const submittedEvents = timerEvents
+    resetTimer()
+    setTimerEvents(['general'])
     try {
-      await add({ seconds: value, events: timerEvents })
-      resetTimer()
-      setTimerEvents(['general'])
+      await add({ seconds: value, events: submittedEvents })
       setError('')
     } catch (err) {
+      accumulatedRef.current = value * 1000
+      setSeconds(value)
+      setTimerEvents(submittedEvents)
       setError(errorMessage(err))
     } finally {
       setSaving(false)
@@ -255,11 +259,13 @@ export default function PrayerFasting() {
       return setError('Prayer cannot be logged in advance — past days (arrears) are welcome.')
     }
     setSaving(true)
+    const submitted = manual
+    setManual({ hours: '', minutes: '', events: ['general'], date: new Date().toISOString().slice(0, 10) })
     try {
-      await add({ seconds: Math.round(total * 60), events: manual.events, ...(manual.date ? { date: new Date(`${manual.date}T12:00:00`).toISOString() } : {}) })
-      setManual({ hours: '', minutes: '', events: ['general'], date: new Date().toISOString().slice(0, 10) })
+      await add({ seconds: Math.round(total * 60), events: submitted.events, ...(submitted.date ? { date: new Date(`${submitted.date}T12:00:00`).toISOString() } : {}) })
       setError('')
     } catch (err) {
+      setManual(submitted)
       setError(errorMessage(err))
     } finally {
       setSaving(false)
@@ -273,11 +279,13 @@ export default function PrayerFasting() {
     const parsed = new Date(`${fastDate}T00:00:00`)
     if (Number.isNaN(parsed.getTime())) return setError('Enter a valid fasting date (YYYY-MM-DD).')
     setFastSaving(true)
+    const submittedEvents = fastEvents
+    setFastEvents(['general'])
     try {
-      await addFast({ date: parsed.toISOString(), events: fastEvents })
-      setFastEvents(['general'])
+      await addFast({ date: parsed.toISOString(), events: submittedEvents })
       setError('')
     } catch (err) {
+      setFastEvents(submittedEvents)
       setError(errorMessage(err))
     } finally {
       setFastSaving(false)

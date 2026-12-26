@@ -2,7 +2,7 @@
 // closes), is refreshed by rotation before expiry, and every request has a
 // timeout. Caller headers can never override Authorization/Content-Type.
 
-import { QUEUEABLE, enqueue, pendingFor, removeQueued } from '../lib/offlineQueue.js'
+import { enqueue, isQueueable, pendingFor, removeQueued } from '../lib/offlineQueue.js'
 
 const TOKEN_KEY = 'horemow-token'
 const DEFAULT_TIMEOUT_MS = 30_000
@@ -118,17 +118,25 @@ async function refreshTokenIfNeeded(path) {
   await refreshPromise
 }
 
-async function request(path, { method = 'GET', body, formData, signal, headers = {}, timeoutMs = DEFAULT_TIMEOUT_MS, blob = false } = {}) {
+async function request(path, { method = 'GET', body, formData, signal, headers = {}, timeoutMs = DEFAULT_TIMEOUT_MS, blob = false, noQueue = false } = {}) {
   await refreshTokenIfNeeded(path)
   const token = getToken()
   const safeHeaders = {}
   for (const [key, value] of Object.entries(headers)) {
     if (!['authorization', 'content-type'].includes(key.toLowerCase())) safeHeaders[key] = value
   }
-  const queueable = method === 'POST' && body !== undefined && QUEUEABLE.includes(path) && !headers['Idempotency-Key']
-  const idempotencyKey = queueable
-    ? (window.crypto?.randomUUID ? window.crypto.randomUUID() : `web-${Date.now()}-${Math.random()}`)
-    : headers['Idempotency-Key']
+  // Logging writes carry a stable Idempotency-Key (the caller's
+  // client mutation id when given, so the optimistic temp entry and
+  // the offline-queue item share one id). A network failure queues
+  // the write under that same key; replay can never duplicate it.
+  const queueable = !noQueue && body !== undefined && isQueueable(method, path, body)
+  const idempotencyKey =
+    headers['Idempotency-Key'] ||
+    (queueable
+      ? window.crypto?.randomUUID
+        ? window.crypto.randomUUID()
+        : `web-${Date.now()}-${Math.random()}`
+      : undefined)
   const timed = withTimeout(signal, timeoutMs)
   let response
   try {
@@ -146,8 +154,15 @@ async function request(path, { method = 'GET', body, formData, signal, headers =
     })
   } catch (error) {
     if (queueable && token && !signal?.aborted) {
-      enqueue({ id: idempotencyKey, path, body, userId: tokenSubject(token), createdAt: Date.now() })
-      return { queued: true }
+      enqueue({
+        id: idempotencyKey,
+        method,
+        path,
+        body,
+        userId: tokenSubject(token),
+        createdAt: Date.now(),
+      })
+      return { queued: true, idempotencyKey }
     }
     if (error?.name === 'AbortError' && !signal?.aborted) {
       throw new ApiError('The request timed out. Check your connection and try again.', 0)
@@ -238,9 +253,12 @@ export async function replayOfflineQueue() {
   for (const item of pendingFor(userId)) {
     try {
       await request(item.path, {
-        method: 'POST',
+        method: item.method || 'POST',
         body: item.body,
         headers: { 'Idempotency-Key': item.id },
+        // A failed replay stays queued (same key), never re-queues
+        // as a fresh item and never reports as sent.
+        noQueue: true,
       })
       removeQueued(item.id)
       sent += 1
