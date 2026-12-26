@@ -49,7 +49,15 @@ goals, messages summary, config); a woman does. Admins see all four.
   follows the adults list. The same 3/6/6 counts apply to the youth
   list; required-before-Women titles apply only where they appear in
   the user's own list. A book counts when a completed library book's
-  title matches the required title (normalized, containment-tolerant).
+  title matches the required title (normalized exact, or a
+  substantial word-boundary prefix for subtitles/dropped trailing
+  clauses; short generic titles never match, and each completed
+  book satisfies at most one required title). The Women 3 only
+  reaches 3/3 when the required-before-Women titles are among
+  them. This 2027 required list (adults 9 / youth 10) is separate
+  from the whole-library count on the Books page (all Admin DB
+  books, completed/total/%), which marking Done/unmarking and
+  reading to 100% move immediately.
   Books/Bible progress has no per-item completion date, so current
   completed progress counts as-is.
 - **Bible.** Proverbs–Ezekiel for everyone (7 books, 222 chapters:

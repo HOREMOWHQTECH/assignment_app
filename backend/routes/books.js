@@ -8,7 +8,7 @@ import { streamImage, streamPdf } from '../lib/gridfs.js'
 import { getCachedPagesWindow, scheduleBackgroundIndex } from '../lib/pdf-cache.js'
 import { integer } from '../lib/validation.js'
 import { serializeBook } from '../lib/serialize.js'
-import { bookTabsWithCounts, booksSummary, filterBooks } from '../lib/books.js'
+import { bookTabsWithCounts, booksSummary, filterBooks, nextBookProgress } from '../lib/books.js'
 
 export const booksRouter = Router()
 booksRouter.use(protect)
@@ -257,13 +257,15 @@ booksRouter.patch(
     await findBook(req.params.id)
     const doc = await findProgress(req, req.params.id, true)
 
-    if (req.body.completed !== undefined) {
-      doc.completed = Boolean(req.body.completed)
-      if (doc.completed) doc.percent = 100
-    }
-    if (req.body.percent !== undefined) {
-      doc.percent = Math.min(100, integer(req.body.percent, 'Percent'))
-    }
+    const next = nextBookProgress(doc, {
+      completed: req.body.completed,
+      percent:
+        req.body.percent === undefined
+          ? undefined
+          : Math.min(100, integer(req.body.percent, 'Percent')),
+    })
+    doc.completed = next.completed
+    doc.percent = next.percent
     if (req.body.page !== undefined) doc.page = integer(req.body.page, 'Page')
     if (req.body.chapter !== undefined) doc.chapter = integer(req.body.chapter, 'Chapter')
 
@@ -278,8 +280,11 @@ booksRouter.post(
   asyncHandler(async (req, res) => {
     await findBook(req.params.id)
     const doc = await findProgress(req, req.params.id, true)
-    doc.completed = req.body.completed === undefined ? true : Boolean(req.body.completed)
-    if (doc.completed) doc.percent = 100
+    const next = nextBookProgress(doc, {
+      completed: req.body.completed === undefined ? true : Boolean(req.body.completed),
+    })
+    doc.completed = next.completed
+    doc.percent = next.percent
     doc.lastRead = Date.now()
     await doc.save()
     res.json(progressView(doc))

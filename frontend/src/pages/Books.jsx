@@ -4,7 +4,7 @@ import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
 import { useBookProgress, useBooksLibrary, useBookCovers } from '../api/books.js'
 import { errorMessage } from '../api/client.js'
-import { BOOK_TABS, bookTabCounts, filterBooks } from '../lib/bookFilter.js'
+import { BOOK_TABS, bookTabCounts, filterBooks, librarySummary } from '../lib/bookFilter.js'
 import { useReportSummary } from '../api/reports.js'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { ConferenceKpiGrid, componentKpiRows } from '../components/ConferenceKpi.jsx'
@@ -25,11 +25,19 @@ export default function Books() {
   const books = filterBooks(allBooks, { audience, search: debouncedSearch })
   const counts = bookTabCounts(allBooks, debouncedSearch)
   const summary = library.data?.summary || null
-  const { progress, markCompleted } = useBookProgress()
+  const { progress, markCompleted, loading: progressLoading } = useBookProgress()
+  const [pendingId, setPendingId] = useState(null)
   const covers = useBookCovers(books)
 
-  const total = summary?.total ?? 0
-  const completed = summary?.completed ?? 0
+  // Library counts derive from live progress over ALL Admin DB
+  // books, so Done/unmark moves them immediately (the fetched
+  // summary is only the pre-progress fallback). This is the whole
+  // library — not the 2027 required list below.
+  const live = librarySummary(allBooks, progress)
+  const total = allBooks.length ? live.total : summary?.total ?? 0
+  const completed =
+    progressLoading && summary ? summary.completed : live.completed
+  const libraryPercent = total > 0 ? Math.round((completed / total) * 100) : 0
   // 2027 required-books KPI per conference (Admin targets, backend
   // gender-filtered) + the cannot-read audio note that used to sit
   // on the dashboard.
@@ -39,6 +47,20 @@ export default function Books() {
   const tabs = BOOK_TABS.filter((tab) => tab.key !== 'women' || showWomen)
   const kpiRows = componentKpiRows(report?.conferences, 'books')
   const audioNote = report?.assignment2027?.audio?.note
+  const requiredCount = report?.assignment2027?.requiredBooks?.length || 0
+  const audienceLabel =
+    report?.assignment2027?.audience === 'youth' ? 'Youth' : 'Adult'
+  const toggleCompleted = async (bookId, completedValue) => {
+    if (pendingId) return
+    setPendingId(bookId)
+    try {
+      await markCompleted(bookId, completedValue)
+    } catch {
+      // Row state stays as the server has it; counts never guess.
+    } finally {
+      setPendingId(null)
+    }
+  }
 
   return (
     <AppShell
@@ -74,14 +96,22 @@ export default function Books() {
           </label>
         )}
 
+        {requiredCount > 0 && (
+          <p className="books-kpi-head">
+            2027 required books · {audienceLabel} list of {requiredCount}
+            <span>Conference targets below count only these.</span>
+          </p>
+        )}
         <ConferenceKpiGrid
           rows={kpiRows}
           unit="books"
-          ariaLabel="Conference book targets"
+          ariaLabel="2027 required-book conference targets"
           loading={reportLoading}
         />
-        {summary && (
-          <p className="dash-note">{completed} of {total} books in the library completed</p>
+        {(summary || allBooks.length > 0) && (
+          <p className="dash-note">
+            Library (all books): {completed} of {total} completed · {libraryPercent}%
+          </p>
         )}
         {audioNote && <p className="dash-note">{audioNote}</p>}
 
@@ -130,12 +160,22 @@ export default function Books() {
                   )}
                   <div className="book-row-foot">
                     {isCompleted ? (
-                      <span className="book-row-completed"><Icon name="check" /> Completed</span>
+                      <button
+                        type="button"
+                        className="book-row-completed"
+                        disabled={pendingId === book.id}
+                        onClick={() => toggleCompleted(book.id, false)}
+                        title="Unmark as completed"
+                        aria-label={`Unmark ${book.title} as completed`}
+                      >
+                        <Icon name="check" /> Completed · Undo
+                      </button>
                     ) : (
                       <button
                         type="button"
                         className="book-row-done"
-                        onClick={() => markCompleted(book.id, true)}
+                        disabled={pendingId === book.id}
+                        onClick={() => toggleCompleted(book.id, true)}
                         title="Mark as completed (e.g. finished the hard copy)"
                       >
                         <Icon name="check" /> Done

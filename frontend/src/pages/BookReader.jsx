@@ -1488,9 +1488,14 @@ export default function BookReader() {
       Done
     </button>
   ) : (
-    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-accent-soft text-accent text-xs font-bold">
-      Completed
-    </span>
+    <button
+      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-accent-soft text-accent text-xs font-bold"
+      type="button"
+      onClick={() => markCompleted(bookId, false)}
+      title="Unmark as completed"
+    >
+      Completed · Undo
+    </button>
   )
 
   const readerNode = (

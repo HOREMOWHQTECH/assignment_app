@@ -188,3 +188,68 @@ test('seed is idempotent and never overwrites Admin custom values', async () => 
   await seedConfigDefaults(fakeSetting)
   assert.equal(store.get('targets-2027').conferences.women.startDate, '2027-05-01')
 })
+
+test('books KPI: short/generic titles never satisfy a required title', () => {
+  assert.equal(titleMatches('Faith in God that Gives Success and Victory to the Righteous', 'Faith'), false)
+  assert.equal(titleMatches('Evangelism the Second Touch', 'Evangelism'), false)
+  assert.equal(titleMatches('Evangelism the Second Touch', 'Evangelism the Second Touch (Revised Edition)'), true)
+})
+
+test('books KPI: one completed book counts once, duplicates count once', () => {
+  const result = computeTargets2027({
+    user: { role: 'member', gender: 'female' },
+    books: [
+      { id: 'x1', title: 'Understanding Witchcrafts and their activities in the Church' },
+      { id: 'x2', title: 'Understanding Witchcrafts and their activities in the Church' },
+      { id: 'x3', title: 'Faith' },
+    ],
+    bookProgress: [
+      { bookId: 'x1', completed: true },
+      { bookId: 'x2', completed: true },
+      { bookId: 'x3', completed: true },
+    ],
+    now: NOW,
+  })
+  const general = result.conferences.find((c) => c.key === 'general')
+  assert.equal(component(general, 'books').logged, 1)
+  assert.equal(component(general, 'books').target, 9)
+})
+
+test('books KPI: Women 3 must include the required-before-Women titles', () => {
+  const done = (titles) => computeTargets2027({
+    user: { role: 'member', gender: 'female' },
+    books: titles.map((title, i) => ({ id: `w${i}`, title })),
+    bookProgress: titles.map((_, i) => ({ bookId: `w${i}`, completed: true })),
+    now: NOW,
+  }).conferences.find((c) => c.key === 'women')
+  const others = done([
+    'Faith in God that Gives Success and Victory to the Righteous',
+    'Evangelism the Second Touch',
+    'Challenge of Children to Christian families',
+  ])
+  assert.equal(component(others, 'books').completedRequired, 3)
+  assert.equal(component(others, 'books').logged, 1) // 2 specific titles still owed
+  assert.equal(component(others, 'books').remaining, 2)
+  assert.notEqual(component(others, 'books').percent, 100)
+  const proper = done([
+    'Understanding Witchcrafts and their activities in the Church',
+    'Instructions to Women on Godly Living with any kind of Husband',
+    'Evangelism the Second Touch',
+  ])
+  assert.equal(component(proper, 'books').logged, 3)
+  assert.equal(component(proper, 'books').percent, 100)
+  assert.deepEqual(component(proper, 'books').missingRequired, [])
+})
+
+test('books KPI: unmarking drops logged/percent; youth target stays 10', () => {
+  const books = [{ id: 'y1', title: 'The key of Your Life is in Your Hand' }]
+  const base = { user: { role: 'member', gender: 'male', event: 'youth' }, books, now: NOW }
+  const marked = computeTargets2027({ ...base, bookProgress: [{ bookId: 'y1', completed: true }] })
+  const unmarked = computeTargets2027({ ...base, bookProgress: [{ bookId: 'y1', completed: false }] })
+  const g = (r) => component(r.conferences.find((c) => c.key === 'general'), 'books')
+  assert.equal(g(marked).logged, 1)
+  assert.equal(g(marked).target, 10)
+  assert.equal(g(marked).percent, 10)
+  assert.equal(g(unmarked).logged, 0)
+  assert.equal(g(unmarked).percent, 0)
+})

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BOOK_TABS, bookTabCounts, filterBooks, normalizeBookAudiences } from '../src/lib/bookFilter.js'
+import { BOOK_TABS, bookTabCounts, filterBooks, librarySummary, normalizeBookAudiences } from '../src/lib/bookFilter.js'
 
 const BOOKS = [
   { id: 'a', title: 'General Book', author: 'Ann', audiences: ['general'] },
@@ -47,4 +47,18 @@ test('filterBooks: search combines with the tab', () => {
 test('bookTabCounts match what each tab shows, search included', () => {
   assert.deepEqual(bookTabCounts(BOOKS), { all: 9, general: 5, women: 3, ministries: 3, youth: 3 })
   assert.deepEqual(bookTabCounts(BOOKS, 'alias'), { all: 1, general: 0, women: 1, ministries: 1, youth: 0 })
+})
+
+test('librarySummary: live Done/unmark over all books, distinct ids', () => {
+  const progress = { a: { completed: true }, gone: { completed: true } }
+  assert.deepEqual(librarySummary(BOOKS, progress), {
+    total: 9, completed: 1, remaining: 8, percent: 11,
+  })
+  progress.b = { completed: true }
+  assert.equal(librarySummary(BOOKS, progress).completed, 2)
+  delete progress.a
+  assert.deepEqual(librarySummary([...BOOKS, BOOKS[1]], progress), {
+    total: 9, completed: 1, remaining: 8, percent: 11,
+  })
+  assert.deepEqual(librarySummary([], {}), { total: 0, completed: 0, remaining: 0, percent: 0 })
 })

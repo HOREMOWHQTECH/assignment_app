@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BOOK_TABS, bookTabsWithCounts, booksSummary, filterBooks, normalizeAudiences } from '../lib/books.js'
+import { BOOK_TABS, bookTabsWithCounts, booksSummary, filterBooks, nextBookProgress, normalizeAudiences } from '../lib/books.js'
 import { serializeBook } from '../lib/serialize.js'
 
 const BOOKS = [
@@ -55,7 +55,7 @@ test('booksSummary counts all books and completed among them', () => {
       { bookId: 'gone', completed: true },
       { bookId: 'a', completed: false },
     ]),
-    { total: 7, completed: 2 },
+    { total: 7, completed: 2, remaining: 5, percent: 29 },
   )
 })
 
@@ -88,4 +88,27 @@ test('bookTabsWithCounts: honest counts per tab, search combined', () => {
     bookTabsWithCounts(BOOKS, 'alias').map((t) => t.count),
     [1, 0, 1, 1, 0],
   )
+})
+
+test('booksSummary: distinct ids, percent, empty library', () => {
+  assert.deepEqual(
+    booksSummary([{ id: 'a' }, { id: 'a' }, { id: 'b' }], [{ bookId: 'a', completed: true }]),
+    { total: 2, completed: 1, remaining: 1, percent: 50 },
+  )
+  assert.deepEqual(booksSummary([], []), { total: 0, completed: 0, remaining: 0, percent: 0 })
+})
+
+test('nextBookProgress: Done/unmark/read-to-end/read-again stay consistent', () => {
+  assert.deepEqual(nextBookProgress({}, { completed: true }), { completed: true, percent: 100 })
+  assert.deepEqual(
+    nextBookProgress({ completed: true, percent: 100 }, { completed: false }),
+    { completed: false, percent: 99 },
+  )
+  // Finishing via Read counts; re-reading never un-completes.
+  assert.deepEqual(nextBookProgress({ percent: 80 }, { percent: 100 }), { completed: true, percent: 100 })
+  assert.deepEqual(
+    nextBookProgress({ completed: true, percent: 100 }, { percent: 12 }),
+    { completed: true, percent: 12 },
+  )
+  assert.deepEqual(nextBookProgress({}, { percent: 140 }), { completed: true, percent: 100 })
 })

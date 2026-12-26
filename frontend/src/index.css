@@ -1420,3 +1420,9 @@ main.screen { padding-top: 16px; }
   .bs-book-toggle { padding: 0 8px; }
   .bs-book-meta { font-size: 11.5px; }
 }
+
+/* Books: 2027 required-list KPI vs whole-library distinction, compact. */
+.books-kpi-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 14px 2px 0; font-size: 13.5px; font-weight: 800; }
+.books-kpi-head span { color: var(--muted); font-size: 12.5px; font-weight: 600; }
+button.book-row-completed { border: 0; background: transparent; font: inherit; cursor: pointer; padding: 8px 4px; }
+button.book-row-completed:disabled, .book-row-done:disabled { opacity: .55; cursor: default; }

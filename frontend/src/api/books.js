@@ -3,11 +3,27 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, apiBlob, enc} from './client.js'
 
 export function bookStats(progress, books = []) {
+  const ids = new Set((books || []).map((book) => book.id).filter(Boolean))
   let completed = 0
-  for (const book of books) {
-    if (progress[book.id]?.completed) completed += 1
+  for (const id of ids) if (progress[id]?.completed) completed += 1
+  const total = ids.size
+  return {
+    completed,
+    total,
+    remaining: Math.max(0, total - completed),
+    percent: total > 0 ? Math.round((completed / total) * 100) : 0,
   }
-  return { completed }
+}
+
+// A completion change moves the library summary, the 2027 books KPI,
+// every conference % and the dashboard overall — refresh all of
+// them, not just the report. Plain page/percent updates while
+// reading do not (they would refetch on every page turn).
+function invalidateBookCounts(queryClient) {
+  queryClient.invalidateQueries({ queryKey: ['books', 'library'] })
+  queryClient.invalidateQueries({ queryKey: BOOKS_KEY })
+  queryClient.invalidateQueries({ queryKey: ['reports', 'summary'] })
+  queryClient.invalidateQueries({ queryKey: ['dashboard'] })
 }
 
 const BOOKS_KEY = ['books', 'all']
@@ -98,7 +114,9 @@ export function useBookProgress() {
     }),
     onSuccess: (data, variables) => {
       queryClient.setQueryData(PROGRESS_KEY, (old) => ({ ...old, [variables.bookId]: data }))
-      queryClient.invalidateQueries({ queryKey: ['reports', 'summary'] })
+      if (variables.patch?.completed !== undefined || Number(variables.patch?.percent) >= 100) {
+        invalidateBookCounts(queryClient)
+      }
     },
   })
   const completeMutation = useMutation({
@@ -108,7 +126,7 @@ export function useBookProgress() {
     }),
     onSuccess: (data, variables) => {
       queryClient.setQueryData(PROGRESS_KEY, (old) => ({ ...old, [variables.bookId]: data }))
-      queryClient.invalidateQueries({ queryKey: ['reports', 'summary'] })
+      invalidateBookCounts(queryClient)
     },
   })
 

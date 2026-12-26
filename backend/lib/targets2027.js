@@ -135,16 +135,56 @@ export function normalizeTitle(value) {
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
     .replace(/\s+/g, ' ')
+    // A trailing "Except…" clause is part of the assignment list's
+    // shorthand, not of the library title.
+    .replace(/ except$/, '')
 }
 
 // A required title matches a library book when the normalized titles
-// are equal or one contains the other (library titles may carry extra
-// words, or drop a trailing "Except…" clause).
+// are equal, or one is a substantial word-boundary prefix of the
+// other (library titles may carry a subtitle, or drop a trailing
+// clause). Loose substring matching is NOT used: a short library
+// title like "Faith" or "Evangelism" must never satisfy a long
+// required title that merely contains that word.
 export function titleMatches(requiredTitle, libraryTitle) {
   const required = normalizeTitle(requiredTitle)
   const library = normalizeTitle(libraryTitle)
   if (!required || !library) return false
-  return required === library || library.includes(required) || required.includes(library)
+  if (required === library) return true
+  const [shorter, longer] =
+    required.length <= library.length ? [required, library] : [library, required]
+  return (
+    shorter.length >= 20 &&
+    shorter.length / longer.length >= 0.6 &&
+    longer.startsWith(`${shorter} `)
+  )
+}
+
+// Required titles actually completed, matched one-to-one: each
+// completed library book satisfies at most one required title and
+// each required title counts once, however many duplicate library
+// copies or near-identical titles exist. Exact matches win first.
+export function matchedRequiredTitles(requiredTitles, completedBooks) {
+  const required = [...new Set((requiredTitles || []).filter(Boolean))]
+  const candidates = []
+  required.forEach((title, requiredIndex) => {
+    ;(completedBooks || []).forEach((book, bookIndex) => {
+      if (!titleMatches(title, book?.title)) return
+      const exact = normalizeTitle(title) === normalizeTitle(book?.title)
+      candidates.push({ requiredIndex, bookIndex, exact, length: normalizeTitle(book?.title).length })
+    })
+  })
+  candidates.sort(
+    (a, b) => Number(b.exact) - Number(a.exact) || b.length - a.length,
+  )
+  const usedRequired = new Set()
+  const usedBooks = new Set()
+  for (const candidate of candidates) {
+    if (usedRequired.has(candidate.requiredIndex) || usedBooks.has(candidate.bookIndex)) continue
+    usedRequired.add(candidate.requiredIndex)
+    usedBooks.add(candidate.bookIndex)
+  }
+  return required.filter((_, index) => usedRequired.has(index))
 }
 
 // Youth audience is the existing user.event === 'youth' marker; every
@@ -248,16 +288,20 @@ export function computeTargets2027({
   const fromMs = periodStart ? periodStart.getTime() : 0
   const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime()
 
-  const requiredTitles = (config.books?.[audience] || []).filter(Boolean)
+  // Distinct required titles (an Admin list with a duplicated title
+  // must not raise the adult-9 / youth-10 target).
+  const seenRequired = new Set()
+  const requiredTitles = (config.books?.[audience] || []).filter((title) => {
+    const key = normalizeTitle(title)
+    if (!key || seenRequired.has(key)) return false
+    seenRequired.add(key)
+    return true
+  })
   const completedIds = new Set(
     (bookProgress || []).filter((doc) => doc.completed).map((doc) => doc.bookId),
   )
-  const completedTitles = (books || [])
-    .filter((book) => completedIds.has(book.id))
-    .map((book) => book.title)
-  const completedRequired = requiredTitles.filter((title) =>
-    completedTitles.some((done) => titleMatches(title, done)),
-  )
+  const completedBooks = (books || []).filter((book) => completedIds.has(book.id))
+  const completedRequired = matchedRequiredTitles(requiredTitles, completedBooks)
   const requiredBeforeWomen = (config.books?.requiredBeforeWomen || []).filter((title) =>
     requiredTitles.some((own) => titleMatches(own, title)),
   )
@@ -298,6 +342,19 @@ export function computeTargets2027({
             (title) => !completedRequired.some((done) => titleMatches(title, done)),
           )
         : requiredTitles.filter((title) => !completedRequired.includes(title))
+    // Women milestone is "3 books INCLUDING the required-before-Women
+    // titles": completing any 3 other required books is not 3/3.
+    // Credit only progress that can still reach the milestone, so
+    // logged/remaining/percent (and the conference + overall %)
+    // stay honest until those titles are done. Other conferences
+    // credit every completed required book toward their milestone.
+    const booksLogged =
+      key === 'women'
+        ? Math.min(
+            completedRequired.length,
+            Math.max(0, bookTarget - missingRequired.length),
+          )
+        : completedRequired.length
 
     const range = bibleRange(conference.bibleFrom, conference.bibleTo)
     const loggedInRange = (doneMap) =>
@@ -338,7 +395,8 @@ export function computeTargets2027({
       }),
       component('fasting', 'Fasting', countInWindow(fasts, fromMs, toMs),
         derivedFastingTarget(config, key), 'days'),
-      component('books', 'Books', completedRequired.length, bookTarget, 'books', {
+      component('books', 'Books', booksLogged, bookTarget, 'books', {
+        completedRequired: completedRequired.length,
         audience,
         listTotal: requiredTitles.length,
         requiredTitles: key === 'women' ? requiredBeforeWomen : requiredTitles,

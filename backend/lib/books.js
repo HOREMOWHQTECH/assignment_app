@@ -64,12 +64,45 @@ export function filterBooks(books, { audience = 'all', search = '' } = {}) {
 }
 
 // Summary over ALL books in the DB, not a filtered/eligible subset.
+// Total counts distinct book ids (a duplicated id can never inflate
+// the library or make completed exceed total); percent is the
+// library completion percent, distinct from the 2027 required-books
+// KPI (adults 9 / youth 10).
 export function booksSummary(books, progressDocs) {
-  const ids = new Set((books || []).map((book) => book.id))
+  const ids = new Set((books || []).map((book) => book.id).filter(Boolean))
   const completedIds = new Set(
     (progressDocs || [])
       .filter((doc) => doc.completed && ids.has(doc.bookId))
       .map((doc) => doc.bookId),
   )
-  return { total: (books || []).length, completed: completedIds.size }
+  const total = ids.size
+  const completed = completedIds.size
+  return {
+    total,
+    completed,
+    remaining: Math.max(0, total - completed),
+    percent: total > 0 ? Math.round((completed / total) * 100) : 0,
+  }
+}
+
+// One consistent completed/percent transition for Done, unmark and
+// reading progress, so every count derives from the same state:
+// - mark completed            -> completed, percent 100
+// - unmark                    -> not completed, percent capped at 99
+//   (place/page kept, but "100% read" never sits beside not-done)
+// - reading progress to 100%  -> completed (finishing via Read counts)
+// - reading progress below    -> percent only; re-reading a completed
+//   book ("Read again") never un-completes it
+export function nextBookProgress(current = {}, patch = {}) {
+  let percent = Math.min(100, Math.max(0, Number(current.percent) || 0))
+  let completed = Boolean(current.completed)
+  if (patch.percent !== undefined) {
+    percent = Math.min(100, Math.max(0, Number(patch.percent) || 0))
+    if (percent >= 100) completed = true
+  }
+  if (patch.completed !== undefined) {
+    completed = Boolean(patch.completed)
+    percent = completed ? 100 : Math.min(percent, 99)
+  }
+  return { completed, percent }
 }

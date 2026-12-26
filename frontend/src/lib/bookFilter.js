@@ -68,6 +68,22 @@ export function filterBooks(books, { audience = 'all', search = '' } = {}) {
   })
 }
 
+// Library completion over ALL Admin DB books (distinct ids), from
+// live progress — separate from the 2027 required-books KPI
+// (adults 9 / youth 10). Marking Done/unmarking moves this at once.
+export function librarySummary(books, progress = {}) {
+  const ids = new Set((books || []).map((book) => book.id).filter(Boolean))
+  let completed = 0
+  for (const id of ids) if (progress[id]?.completed) completed += 1
+  const total = ids.size
+  return {
+    total,
+    completed,
+    remaining: Math.max(0, total - completed),
+    percent: total > 0 ? Math.round((completed / total) * 100) : 0,
+  }
+}
+
 // Honest per-tab counts for the current search over the full set:
 // each count is exactly what selecting that tab would show.
 export function bookTabCounts(books, search = '') {

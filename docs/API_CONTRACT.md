@@ -129,7 +129,9 @@ fresh summary.
 
 Title/author search and audience tab filter over ALL books in the admin
 DB (no eligibility, no limit). Returns `{ books, summary, tabs }`:
-`summary = { completed, total }` over every book (not the filtered view),
+`summary = { completed, total, remaining, percent }` over every book
+(distinct ids, not the filtered view; separate from the 2027
+required-books KPI),
 `tabs` = All + General/Women/Ministers/Youth for everyone; the General
 tab includes books with missing/empty audiences, which serialize as
 `['general']`. Reading/progress use `/books/:id`, `/books/:id/file`,
