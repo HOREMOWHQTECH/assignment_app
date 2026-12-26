@@ -15,15 +15,50 @@ export interface DashboardUser {
 }
 
 export interface ConferenceComponent {
-  key: 'prayers' | 'messages' | 'souls' | 'fasting'
+  key: 'prayers' | 'fasting' | 'books' | 'messages' | 'bible' | 'souls'
   label: string
   logged: number
-  /** Admin-set target (event-targets/benchmarks/soul-targets/fasting-targets). 0 = unset. */
+  /** 2027 milestone target (Admin-editable targets-2027 config). */
   target: number
   remaining: number
-  /** Capped at 100; null when no target is configured for this component. */
+  /** Capped at 100; null when the milestone target is 0. */
   percent: number | null
   unit: string
+  // prayers only
+  hoursPrayed?: number
+  rawHoursPrayed?: number
+  targetHours?: number
+  hoursLeft?: number
+  dailyMinutes?: number
+  days?: number
+  // books only
+  requiredTitles?: string[]
+  missingRequired?: string[]
+  listTotal?: number
+  // bible only
+  rangeLabel?: string
+  commentaryForLeaders?: boolean
+  commentaryNote?: string
+  // books + bible
+  audioNote?: string
+  listenRepeats?: number
+  // souls only
+  abiding?: number
+}
+
+export interface Assignment2027Summary {
+  periodStart: string
+  dailyMinutes: number
+  prayerRole: 'leaders' | 'members'
+  audience: 'adults' | 'youth'
+  fastingPerMonth: number
+  soulsPerYear: number
+  soulPeriodMonths: number
+  commentaryForLeaders: boolean
+  commentaryNote: string
+  audio: { listenRepeats: number; note: string }
+  requiredBooks: string[]
+  requiredBeforeWomen: string[]
 }
 
 export interface ConferenceProgress {
@@ -40,13 +75,22 @@ export interface ConferenceProgress {
   percent: number | null
   completed: boolean
   components: ConferenceComponent[]
+  prayer: {
+    hoursPrayed: number
+    rawHoursPrayed: number
+    targetHours: number
+    hoursLeft: number
+    percent: number | null
+    dailyMinutes: number
+    days: number
+  }
   startDate: string
   endDate: string
   phase: 'upcoming' | 'active' | 'ended'
 }
 
 export interface DashboardAssignment {
-  key: 'prayers' | 'bible-reading' | 'commentary' | 'soul-winning' | 'fasting' | 'book-reading'
+  key: 'prayers' | 'fasting' | 'book-reading' | 'messages' | 'bible-reading' | 'commentary' | 'soul-winning'
   label: string
   path: string
   logged: number
@@ -70,5 +114,6 @@ export interface DashboardResponse {
   }
   conferences: ConferenceProgress[]
   assignments: DashboardAssignment[]
+  assignment2027: Assignment2027Summary
   report: unknown
 }

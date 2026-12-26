@@ -148,10 +148,88 @@ async function createBook({ pdf, cover, title, author, audiences, userId }) {
   }
 }
 
+
+const BIBLE_BOOK_NAMES = new Set(BIBLE_BOOKS.map((book) => book.name.toLowerCase()))
+
+function sanitizeTitleList(value, label) {
+  if (!Array.isArray(value)) throw badRequest(`${label} must be a list of book titles`)
+  const titles = value.map((title) => String(title ?? '').trim()).filter(Boolean)
+  if (titles.some((title) => title.length > 300)) throw badRequest(`${label} titles are too long`)
+  return [...new Set(titles)]
+}
+
+function nullableTarget(value, label) {
+  if (value === null || value === undefined || value === '') return null
+  return integer(value, label, { min: 0 })
+}
+
+// 2027 assignment targets: dates, daily prayer rates, per-conference
+// milestones, book lists, Bible ranges, fasting/soul derivation and
+// the cannot-read audio note. Null fasting/souls/books = derived /
+// whole list (see lib/targets2027.js).
+function sanitizeTargets2027(body) {
+  const conferences = {}
+  for (const key of EVENT_KEYS) {
+    const entry = body.conferences?.[key] && typeof body.conferences[key] === 'object'
+      ? body.conferences[key]
+      : {}
+    const startDate = normalizeDateField(entry.startDate, `${key} start date`)
+    const endDate = normalizeDateField(entry.endDate, `${key} end date`)
+    if (!startDate || !endDate) throw badRequest(`${key} conference needs start and end dates`)
+    if (endDate < startDate) throw badRequest(`${key} end date must be on or after the start date`)
+    const bibleFrom = String(entry.bibleFrom ?? '').trim()
+    const bibleTo = String(entry.bibleTo ?? '').trim()
+    if (!BIBLE_BOOK_NAMES.has(bibleFrom.toLowerCase()) || !BIBLE_BOOK_NAMES.has(bibleTo.toLowerCase())) {
+      throw badRequest(`${key} Bible range must use Bible book names (e.g. Proverbs to Ezekiel)`)
+    }
+    const fromIndex = BIBLE_BOOKS.findIndex((book) => book.name.toLowerCase() === bibleFrom.toLowerCase())
+    const toIndex = BIBLE_BOOKS.findIndex((book) => book.name.toLowerCase() === bibleTo.toLowerCase())
+    if (toIndex < fromIndex) throw badRequest(`${key} Bible range end must come after its start`)
+    conferences[key] = {
+      startDate,
+      endDate,
+      messages: integer(entry.messages ?? 0, `${key} message target`, { min: 0 }),
+      books: nullableTarget(entry.books, `${key} book target`),
+      bibleFrom: BIBLE_BOOKS[fromIndex].name,
+      bibleTo: BIBLE_BOOKS[toIndex].name,
+      fasting: nullableTarget(entry.fasting, `${key} fasting target`),
+      souls: nullableTarget(entry.souls, `${key} soul target`),
+    }
+  }
+  const periodStart = normalizeDateField(body.periodStart, 'Counting period start')
+  if (!periodStart) throw badRequest('Counting period start date is required')
+  return {
+    periodStart,
+    prayerDailyMinutes: {
+      members: integer(body.prayerDailyMinutes?.members ?? 0, 'Member daily prayer minutes', { min: 0 }),
+      leaders: integer(body.prayerDailyMinutes?.leaders ?? 0, 'Leader daily prayer minutes', { min: 0 }),
+    },
+    fastingPerMonth: integer(body.fastingPerMonth ?? 0, 'Fasting days per month', { min: 0 }),
+    soulsPerYear: integer(body.soulsPerYear ?? 0, 'Souls per year', { min: 0 }),
+    soulPeriodMonths: integer(body.soulPeriodMonths ?? 6, 'Soul period (months)', { min: 1 }),
+    commentaryForLeaders: body.commentaryForLeaders !== false,
+    commentaryNote: String(body.commentaryNote ?? '').trim().slice(0, 500),
+    audio: {
+      listenRepeats: integer(body.audio?.listenRepeats ?? 3, 'Audio listen repeats', { min: 0 }),
+      note: String(body.audio?.note ?? '').trim().slice(0, 500),
+    },
+    books: {
+      adults: sanitizeTitleList(body.books?.adults, 'Adults book list'),
+      youth: sanitizeTitleList(body.books?.youth, 'Youth book list'),
+      requiredBeforeWomen: sanitizeTitleList(
+        body.books?.requiredBeforeWomen ?? [],
+        'Required-before-Women book list',
+      ),
+    },
+    conferences,
+  }
+}
+
 // Every config key is shape-checked; unknown keys never reach the store
 // (mergeConfig also drops them + prototype-polluting keys).
 function sanitizeConfig(key, body) {
   if (key === 'event-targets') return sanitizeEventTargets(body)
+  if (key === 'targets-2027') return sanitizeTargets2027(body)
   if (key === 'settings') {
     const modules = {}
     for (const [name, enabled] of Object.entries(body.modules || {})) {

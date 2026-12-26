@@ -7,6 +7,7 @@ Messages / Settings. Women conference/audience only for female users
 | Area | Web | Mobile | Backend |
 |---|---|---|---|
 | Dashboard (hero, conferences, assignments, streak, selector) | ✅ | ✅ | `GET /dashboard`, `GET /goals` |
+| 2027 targets KPI (prayer hours/left/%, fasting/books/messages/Bible/souls milestones, gender rule) | ✅ | ⏳ render `conferences[].prayer` + `components[]` (docs/TARGETS_2027.md) | `targets-2027` config, lib/targets2027.js |
 | Messages (log counts to all applicable conferences) | ✅ | ✅ | `GET/POST/DELETE /messages` + summary |
 | Books (search, tabs, completed/read again, reader, highlights) | ✅ | ✅ | `/books*` audience-enforced |
 | Bible study progress | ✅ | ✅ | `/bible/*` |

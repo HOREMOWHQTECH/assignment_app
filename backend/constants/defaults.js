@@ -1,3 +1,7 @@
+import { TARGETS_2027_DEFAULTS } from './targets2027.js'
+
+export { TARGETS_2027_DEFAULTS }
+
 export const EVENT_KEYS = ['general', 'women', 'ministries', 'youth']
 
 export const EVENT_FILTERS = [
@@ -45,4 +49,6 @@ export const CONFIG_DEFAULTS = {
   'fasting-targets': FASTING_TARGETS,
   'event-targets': EVENT_TARGETS,
   settings: APP_SETTINGS,
+  // 2027 assignment targets: seeded insert-only; Admin edits win.
+  'targets-2027': TARGETS_2027_DEFAULTS,
 }

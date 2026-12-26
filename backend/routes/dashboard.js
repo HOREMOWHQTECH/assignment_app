@@ -12,10 +12,10 @@ export const dashboardRouter = Router()
 dashboardRouter.use(protect)
 
 // GET /api/dashboard?event=general|women|ministries|youth
-// Real data only. Conference KPI percent averages the capped component
-// percents from every Admin target source (prayer event-targets, message
-// benchmarks, soul-targets, fasting-targets — see lib/kpi.js); null only
-// when no component has a target. Hero = average conference percent.
+// Real data only. Conference KPI is the 2027 assignment engine
+// (lib/targets2027.js): prayer/fasting/books/messages/Bible/souls
+// milestones met before each conference; percent averages the capped
+// component percents. Hero = average conference percent.
 // See docs/API_CONTRACT.md — mobile consumes the same shape.
 dashboardRouter.get(
   '/',
@@ -68,6 +68,7 @@ dashboardRouter.get(
       },
       conferences: report.conferences,
       assignments: report.assignments,
+      assignment2027: report.assignment2027,
       report,
     })
   }),

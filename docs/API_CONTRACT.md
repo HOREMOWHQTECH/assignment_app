@@ -20,28 +20,25 @@ Real data only; nothing is mocked or defaulted to a sample value.
   offered to female users (and admins)** — a man requesting `event=women`
   gets 403. General is labelled "December (General)".
 - `conferences[]`: every visible conference (Women/Ministers/Youth/General
-  as applicable; a man never receives Women). KPI `percent` averages the
-  capped component percents that have an Admin target, across ALL target
-  sources in `components[]`: `prayers` (`event-targets` minutes for the
-  user's role, falling back to the other role when theirs is 0; sessions
-  in the conference period), `messages` (`benchmarks`; all messages in
-  the period), `souls` (`soul-targets`; souls tagged to the conference in
-  the period, untagged = General), `fasting` (`fasting-targets`; tagged
-  fasts in the period, else the current month). `logged`/`target`/
-  `remaining` are the component sums. Legacy Admin saves are normalized
-  on read (ministers/minister→ministries, woman→women, numeric strings,
-  event entry number/`{target|value|goal|minutes|prayerMinutes}`,
-  leader/member, start/end aliases, legacy Setting keys). **No component
-  target ⇒ `percent: null`** — clients render "—", never 0%.
+  as applicable; a man never receives Women). KPI is the **2027
+  assignment engine** (docs/TARGETS_2027.md): `components[]` =
+  `prayers` (daily rate member 60 / leader 90 min × days from
+  2027-01-01 to the day before the conference; credited per-day capped;
+  adds `hoursPrayed`/`hoursLeft`/`targetHours`/`percent`), `fasting`,
+  `books`, `messages`, `bible`, `souls` milestones met before the
+  conference starts. `percent` averages capped component percents;
+  `conferences[].prayer` mirrors the prayer hours for sleek cards.
+  `assignment2027` carries periodStart/dailyMinutes/audio note/book
+  lists. Targets are Admin-editable via `GET/PUT /admin/targets-2027`;
+  legacy target keys no longer drive KPI.
 - `goal.percent`: average of visible conference percents; `null` when
   none have a target. `goal.belowGoal` is true only when percent is
   non-null and < 50. `goal.message` is "Goal score below 50%"/"Goal score
   on track" when percent exists, and `""` when it does not (no goal line).
-- `assignments[]` for the selected conference/period, in display order:
-  Prayers (minutes vs conference target), Bible Reading (chapters done /
-  total), Commentary (leaders only; messages logged vs `benchmarks`
-  target), Soul Winning (vs `soul-targets`), Fasting (days vs
-  `fasting-targets`), Book Reading (completed / all books in the admin DB).
+- `assignments[]` for the selected conference, in display order:
+  Prayer (hours prayed/left), Fasting, Books, Messages, Bible Reading
+  (range chapters), Commentary (leaders only), Soul Winning — all vs
+  that conference's 2027 milestone.
   Each has `logged`, `target`, `percent` (null if no target),
   `statusText` ("Not logged" or "logged/target unit"), `path` (where to
   log it) and `lastLoggedAt`.
@@ -82,7 +79,8 @@ an admin grants the role via `PATCH /admin/users/:id/role`.
 `GET` returns `{ entries, summary }`, entries newest first.
 `summary = { totalLogged, conferences: [{ key, label, logged, target,
 remaining, percent }] }` for conferences applicable to the user (Women
-only female/admin). Targets are the admin `benchmarks` config.
+only female/admin). Targets are the 2027 milestones (30/60/60/100);
+`logged` counts messages in [2027-01-01, conference start).
 `POST { title, speaker }` — the server assigns audiences itself: **a
 logged message counts toward ALL applicable conferences**, whatever tags
 the client sends, so each card's `logged` is the same total. Report and
@@ -104,11 +102,10 @@ tab includes books with missing/empty audiences, which serialize as
 
 `GET /api/goals?event=general` returns `{ event, visibleConferences,
 hero: {percent|null, belowGoal, message}, streak, conferences,
-assignments, targets: {messages, souls, fasting, prayerDaily,
-conferences} }`. Target maps only contain conferences visible to the
-user (no Women row for a man). Conference percent is the KPI average
-above; `null` = no Admin target on any component, render `—`, never
-`0%`, and `hero.message` is `""` in that case.
+assignments, assignment2027: {…summary, config}, targets: {messages,
+souls, fasting, prayerDaily, conferences} }`. `assignment2027.config`
+and legacy target maps only contain conferences visible to the user
+(no Women row for a man). See docs/TARGETS_2027.md for shapes.
 
 ## Offline replay idempotency
 
@@ -117,3 +114,9 @@ Create endpoints `POST /messages`, `/souls`, `/prayer/sessions`,
 per queued mutation). A completed key replays its original response
 instead of creating a duplicate; records expire after 30 days. Web and
 mobile offline queues both send this header on replay.
+
+## Prayer — `POST /prayer/sessions`
+
+`{ seconds|minutes, events, date? }`. Arrears allowed, never advance:
+a future `date` is rejected 400; past dates are accepted and count
+from 2027-01-01 toward each conference they precede.

@@ -1,9 +1,9 @@
-﻿import { useRef, useState } from 'react'
+﻿import { useEffect, useRef, useState } from 'react'
 import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
 import DeleteButton from '../components/DeleteButton.jsx'
 import { AUDIENCES } from '../data/messages.js'
-import { useAdminBooks, useAdminBibleBooks, useBenchmarks, useSoulTargets, usePrayerTargets, useFastingTargets, useEventTargets, useAdminUsers } from '../api/admin.js'
+import { useAdminBooks, useAdminBibleBooks, useTargets2027, useAdminUsers } from '../api/admin.js'
 import { useAdminCommentaries } from '../api/commentaries.js'
 import { useAppSettings } from '../api/settings.js'
 import { useAllBooks } from '../api/books.js'
@@ -33,6 +33,156 @@ function Section({ title, sub, children }) {
   )
 }
 
+// 2027 assignment targets editor: dates, daily prayer rates,
+// per-conference milestones, book lists and Bible ranges. Saved as one
+// config; blank fasting/souls/books = derived / whole list.
+function Targets2027Editor({ value, bibleBooks, onSave, onError }) {
+  const [draft, setDraft] = useState(null)
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    if (value && Object.keys(value).length && !draft) setDraft(structuredClone(value))
+  }, [value, draft])
+  if (!draft) return <p className="sub">Loading 2027 targets…</p>
+
+  const set = (patch) => setDraft((d) => ({ ...d, ...patch }))
+  const setConference = (key, patch) => setDraft((d) => ({
+    ...d,
+    conferences: { ...d.conferences, [key]: { ...d.conferences[key], ...patch } },
+  }))
+  const numOrNull = (text) => (text === '' ? null : Math.max(0, parseInt(text, 10) || 0))
+  const num = (text) => Math.max(0, parseInt(text, 10) || 0)
+  const titles = (text) => text.split('\n').map((t) => t.trim()).filter(Boolean)
+  const [rawLists, setRawLists] = useState({})
+  const listText = (key) => rawLists[key] ?? draft.books[key].join('\n')
+  const setList = (key, text) => {
+    setRawLists((raw) => ({ ...raw, [key]: text }))
+    set({ books: { ...draft.books, [key]: titles(text) } })
+  }
+
+  const save = async () => {
+    setSaving(true)
+    try {
+      const saved = await onSave(draft)
+      if (saved) setDraft(structuredClone(saved))
+      onError('2027 targets saved.')
+    } catch (err) {
+      onError(errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const field = (label, control) => (
+    <label className="targets2027-field">{label}{control}</label>
+  )
+  const bibleSelect = (key, prop) => (
+    <select
+      className="input"
+      value={draft.conferences[key][prop]}
+      onChange={(e) => setConference(key, { [prop]: e.target.value })}
+      aria-label={`${key} Bible ${prop === 'bibleFrom' ? 'from' : 'to'}`}
+    >
+      {bibleBooks.map((book) => (
+        <option key={book.id || book.name} value={book.name}>{book.name}</option>
+      ))}
+    </select>
+  )
+
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <div className="targets2027-grid">
+        {field('Counting starts', (
+          <input className="input" type="date" value={draft.periodStart}
+            onChange={(e) => set({ periodStart: e.target.value })} />
+        ))}
+        {field('Member prayer (min/day)', (
+          <input className="bench-input" type="number" min="0" value={draft.prayerDailyMinutes.members}
+            onChange={(e) => set({ prayerDailyMinutes: { ...draft.prayerDailyMinutes, members: num(e.target.value) } })} />
+        ))}
+        {field('Leader prayer (min/day)', (
+          <input className="bench-input" type="number" min="0" value={draft.prayerDailyMinutes.leaders}
+            onChange={(e) => set({ prayerDailyMinutes: { ...draft.prayerDailyMinutes, leaders: num(e.target.value) } })} />
+        ))}
+        {field('Fasting (days/month)', (
+          <input className="bench-input" type="number" min="0" value={draft.fastingPerMonth}
+            onChange={(e) => set({ fastingPerMonth: num(e.target.value) })} />
+        ))}
+        {field('Souls per year', (
+          <input className="bench-input" type="number" min="0" value={draft.soulsPerYear}
+            onChange={(e) => set({ soulsPerYear: num(e.target.value) })} />
+        ))}
+        {field('One soul every (months)', (
+          <input className="bench-input" type="number" min="1" value={draft.soulPeriodMonths}
+            onChange={(e) => set({ soulPeriodMonths: Math.max(1, num(e.target.value)) })} />
+        ))}
+        {field('Audio listen repeats (cannot read)', (
+          <input className="bench-input" type="number" min="0" value={draft.audio.listenRepeats}
+            onChange={(e) => set({ audio: { ...draft.audio, listenRepeats: num(e.target.value) } })} />
+        ))}
+      </div>
+      {field('Cannot-read audio note', (
+        <input className="input" type="text" value={draft.audio.note}
+          onChange={(e) => set({ audio: { ...draft.audio, note: e.target.value } })} />
+      ))}
+      {field('Leaders commentary note', (
+        <input className="input" type="text" value={draft.commentaryNote}
+          onChange={(e) => set({ commentaryNote: e.target.value })} />
+      ))}
+      {AUDIENCES.map((a) => {
+        const cfg = draft.conferences[a.key] || {}
+        return (
+          <div key={a.key} style={{ display: 'grid', gap: 8 }}>
+            <strong>{a.label} conference</strong>
+            <div className="targets2027-grid">
+              {field('Starts', (
+                <input className="input" type="date" value={cfg.startDate || ''}
+                  onChange={(e) => setConference(a.key, { startDate: e.target.value })} />
+              ))}
+              {field('Ends', (
+                <input className="input" type="date" value={cfg.endDate || ''}
+                  onChange={(e) => setConference(a.key, { endDate: e.target.value })} />
+              ))}
+              {field('Messages before', (
+                <input className="bench-input" type="number" min="0" value={cfg.messages ?? 0}
+                  onChange={(e) => setConference(a.key, { messages: num(e.target.value) })} />
+              ))}
+              {field('Books before (blank = all)', (
+                <input className="bench-input" type="number" min="0" value={cfg.books ?? ''}
+                  onChange={(e) => setConference(a.key, { books: numOrNull(e.target.value) })} />
+              ))}
+              {field('Bible from', bibleSelect(a.key, 'bibleFrom'))}
+              {field('Bible to', bibleSelect(a.key, 'bibleTo'))}
+              {field('Fasting before (blank = derived)', (
+                <input className="bench-input" type="number" min="0" value={cfg.fasting ?? ''}
+                  onChange={(e) => setConference(a.key, { fasting: numOrNull(e.target.value) })} />
+              ))}
+              {field('Souls before (blank = derived)', (
+                <input className="bench-input" type="number" min="0" value={cfg.souls ?? ''}
+                  onChange={(e) => setConference(a.key, { souls: numOrNull(e.target.value) })} />
+              ))}
+            </div>
+          </div>
+        )
+      })}
+      {field('Adults book list (one title per line)', (
+        <textarea className="input" rows={9} value={listText('adults')}
+          onChange={(e) => setList('adults', e.target.value)} />
+      ))}
+      {field('Youth book list (one title per line)', (
+        <textarea className="input" rows={10} value={listText('youth')}
+          onChange={(e) => setList('youth', e.target.value)} />
+      ))}
+      {field('Required before Women (one title per line)', (
+        <textarea className="input" rows={2} value={listText('requiredBeforeWomen')}
+          onChange={(e) => setList('requiredBeforeWomen', e.target.value)} />
+      ))}
+      <button className="btn pri" type="button" disabled={saving} onClick={save}>
+        <Icon name="check" /> {saving ? 'Saving…' : 'Save 2027 targets'}
+      </button>
+    </div>
+  )
+}
+
 export default function Admin() {
   const allBooks = useAllBooks()
   const bibleBooks = useBibleBooks()
@@ -40,11 +190,7 @@ export default function Admin() {
   const { books: customBooks, addBook, removeBook } = useAdminBooks()
   const { books: customBible, addBook: addBibleBook, removeBook: removeBibleBook } = useAdminBibleBooks()
   const { commentaries, addCommentary, removeCommentary } = useAdminCommentaries()
-  const { benchmarks, setBenchmark } = useBenchmarks()
-  const { targets, setTarget } = useSoulTargets()
-  const { targets: prayerTargets, setTarget: setPrayerTarget } = usePrayerTargets()
-  const { targets: fastingTargets, setTarget: setFastingTarget } = useFastingTargets()
-  const { targets: eventTargets, setEventTarget } = useEventTargets()
+  const { targets: targets2027, save: saveTargets2027 } = useTargets2027()
   const { settings, setModule } = useAppSettings()
   const { users: adminUsers, loading: usersLoading, search: userSearch, setSearch: setUserSearch, setRole: setUserRole } = useAdminUsers()
 
@@ -61,22 +207,6 @@ export default function Admin() {
       return null
     }
     return file || null
-  }
-
-  // Mobile parity: conference targets need a valid date window before saving.
-  const saveEventTarget = (key, label, patch) => {
-    const cfg = { ...(eventTargets[key] || {}), ...patch }
-    const hasTarget = (Number(cfg.leaders) || 0) > 0 || (Number(cfg.members) || 0) > 0
-    if (hasTarget && (!cfg.startDate || !cfg.endDate)) {
-      setMsg(`${label}: set both the start and end dates when a conference target is above 0.`)
-      return
-    }
-    if (cfg.startDate && cfg.endDate && cfg.endDate < cfg.startDate) {
-      setMsg(`${label}: the end date must be on or after the start date.`)
-      return
-    }
-    setMsg('')
-    setEventTarget(key, patch).catch((err) => setMsg(errorMessage(err)))
   }
 
   const changeUserRole = async (user, role) => {
@@ -305,89 +435,13 @@ export default function Admin() {
           )}
         </Section>
 
-        <Section title="Soul-winning targets" sub="Set how many souls should be won per event.">
-          <div className="bench-grid">
-            {AUDIENCES.map((a) => (
-              <div key={a.key} className="bench-card">
-                <div className="bench-top">
-                  <span className="bench-label">{a.label}</span>
-                  <input className="bench-input" type="number" min="0" value={targets[a.key] || 0} onChange={(e) => setTarget(a.key, e.target.value)} aria-label={`${a.label} soul target`} />
-                </div>
-                <span className="bench-hint">souls required</span>
-              </div>
-            ))}
-          </div>
-        </Section>
-
-        <Section title="Daily prayer targets (by role)" sub="Minutes of prayer required per day. Leaders and members can have different targets. Yearly progress = daily × 365.">
-          <div className="bench-grid">
-            {[{ key: 'members', label: 'Members' }, { key: 'leaders', label: 'Leaders' }].map((r) => (
-              <div key={r.key} className="bench-card">
-                <div className="bench-top">
-                  <span className="bench-label">{r.label}</span>
-                  <input className="bench-input" type="number" min="0" value={prayerTargets[r.key] || 0} onChange={(e) => setPrayerTarget(r.key, e.target.value)} aria-label={`${r.label} daily prayer minutes`} />
-                </div>
-                <span className="bench-hint">minutes per day</span>
-              </div>
-            ))}
-          </div>
-        </Section>
-
-        <Section title="Fasting targets (per month)" sub="How many days members should fast each month for each event.">
-          <div className="bench-grid">
-            {AUDIENCES.map((a) => (
-              <div key={a.key} className="bench-card">
-                <div className="bench-top">
-                  <span className="bench-label">{a.label}</span>
-                  <input className="bench-input" type="number" min="0" value={fastingTargets[a.key] || 0} onChange={(e) => setFastingTarget(a.key, e.target.value)} aria-label={`${a.label} fasting target`} />
-                </div>
-                <span className="bench-hint">days per month</span>
-              </div>
-            ))}
-          </div>
-        </Section>
-
-        <Section title="Conference prayer goals" sub="Set a prayer-minute goal and date window for each conference. Progress is tracked per user role (leader/member).">
-          <div className="admin-list">
-            {AUDIENCES.map((a) => {
-              const cfg = eventTargets[a.key] || {}
-              return (
-                <div key={a.key} className="admin-row" style={{ alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-                  <div style={{ minWidth: 110 }}><strong>{a.label}</strong></div>
-                  <label style={{ display: 'grid', gap: 4, fontSize: 12, color: 'var(--muted)' }}>
-                    Leaders (minutes)
-                    <input className="bench-input" type="number" min="0" value={cfg.leaders || 0} onChange={(e) => saveEventTarget(a.key, a.label, { leaders: Math.max(0, parseInt(e.target.value, 10) || 0) })} />
-                  </label>
-                  <label style={{ display: 'grid', gap: 4, fontSize: 12, color: 'var(--muted)' }}>
-                    Members (minutes)
-                    <input className="bench-input" type="number" min="0" value={cfg.members || 0} onChange={(e) => saveEventTarget(a.key, a.label, { members: Math.max(0, parseInt(e.target.value, 10) || 0) })} />
-                  </label>
-                  <label style={{ display: 'grid', gap: 4, fontSize: 12, color: 'var(--muted)' }}>
-                    Start date
-                    <input className="input" type="date" value={cfg.startDate || ''} onChange={(e) => saveEventTarget(a.key, a.label, { startDate: e.target.value })} />
-                  </label>
-                  <label style={{ display: 'grid', gap: 4, fontSize: 12, color: 'var(--muted)' }}>
-                    End date
-                    <input className="input" type="date" value={cfg.endDate || ''} onChange={(e) => saveEventTarget(a.key, a.label, { endDate: e.target.value })} />
-                  </label>
-                </div>
-              )
-            })}
-          </div>
-        </Section>
-
-        <Section title="Message benchmarks" sub="Set how many messages users should log per event.">
-          <div className="bench-grid">
-            {AUDIENCES.map((a) => (
-              <div key={a.key} className="bench-card">
-                <div className="bench-top">
-                  <span className="bench-label">{a.label}</span>
-                  <input className="bench-input" type="number" min="0" value={benchmarks[a.key] || 0} onChange={(e) => setBenchmark(a.key, e.target.value)} aria-label={`${a.label} benchmark`} />
-                </div>
-                <span className="bench-hint">messages required</span>
-              </div>
-            ))}
-          </div>
+        <Section title="2027 assignment targets" sub="Prayer counts from the counting-start date; every milestone must be met before its conference starts. Prayer target = daily rate × days to the conference. Blank fasting/souls/books derive automatically.">
+          <Targets2027Editor
+            value={targets2027}
+            bibleBooks={bibleBooks}
+            onSave={saveTargets2027}
+            onError={setMsg}
+          />
         </Section>
       </main>
     </AppShell>

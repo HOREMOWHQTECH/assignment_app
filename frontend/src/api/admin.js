@@ -157,3 +157,8 @@ export function useEventTargets() {
     setEventTarget: (eventKey, patch) => set({ [eventKey]: { ...(value?.[eventKey] || {}), ...patch } }),
   }
 }
+
+export function useTargets2027() {
+  const { value, set, loading } = useConfig('targets-2027')
+  return { targets: value, loading, save: (config) => set(config) }
+}

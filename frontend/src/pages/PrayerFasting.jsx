@@ -8,13 +8,11 @@ import { pctText } from '../lib/format.js'
 import { dayStreak } from '../lib/streak.js'
 import { usePrayerSessions } from '../api/prayer.js'
 import { useFastingEntries } from '../api/fasting.js'
-import { usePrayerTargets, useFastingTargets } from '../api/admin.js'
 import { useReportSummary } from '../api/reports.js'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { errorMessage } from '../api/client.js'
 
 const LABEL = Object.fromEntries(AUDIENCES.map((a) => [a.key, a.label]))
-const DAYS = 365
 
 function fmtClock(totalSeconds) {
   const value = Math.max(0, Math.floor(totalSeconds))
@@ -146,22 +144,24 @@ function ConferenceCard({ conference }) {
 export default function PrayerFasting() {
   const { sessions, add, remove } = usePrayerSessions()
   const { entries: fasts, loading: fastsLoading, error: fastsError, add: addFast, remove: removeFast } = useFastingEntries()
-  const { targets } = usePrayerTargets()
-  const { targets: fastingTargets } = useFastingTargets()
   const { data: report } = useReportSummary()
   const { user } = useAuth()
   const audiences = visibleAudiences(user)
 
   const roleKey = ['leader', 'overseer', 'admin'].includes(user?.role) ? 'leaders' : 'members'
   const roleLabel = roleKey === 'leaders' ? 'leader' : 'member'
-  const dailyTarget = Math.max(0, Number(targets[roleKey]) || 0)
-  const yearlyTarget = dailyTarget * DAYS
+  // 2027 daily rate for this user's role (member 60, leader 90 by
+  // default), served by the backend — never an Admin-only endpoint.
+  const dailyTarget = Math.max(0, Number(report?.assignment2027?.dailyMinutes) || 0)
+  const generalPrayer = report?.conferences?.find((c) => c.key === 'general')
+    ?.components?.find((c) => c.key === 'prayers')
+  const yearlyTarget = Math.max(0, Number(generalPrayer?.target) || 0)
 
   const [seconds, setSeconds] = useState(0)
   const [running, setRunning] = useState(false)
   const [saving, setSaving] = useState(false)
   const [timerEvents, setTimerEvents] = useState(['general'])
-  const [manual, setManual] = useState({ hours: '', minutes: '', events: ['general'] })
+  const [manual, setManual] = useState({ hours: '', minutes: '', events: ['general'], date: new Date().toISOString().slice(0, 10) })
   const [fastDate, setFastDate] = useState(new Date().toISOString().slice(0, 10))
   const [fastEvents, setFastEvents] = useState(['general'])
   const [fastSaving, setFastSaving] = useState(false)
@@ -203,7 +203,7 @@ export default function PrayerFasting() {
   }, [])
   const monthFasts = useMemo(() => fasts.filter((f) => new Date(f.date) >= monthStart), [fasts, monthStart])
   const visibleFastKeys = new Set(audiences.map((a) => a.key))
-  const fastTarget = audiences.reduce((sum, a) => sum + (fastingTargets[a.key] || 0), 0)
+  const fastTarget = Math.max(0, Number(report?.assignment2027?.fastingPerMonth) || 0)
   const monthFastCount = monthFasts.filter((entry) => {
     const events = entry.events?.length ? entry.events : ['general']
     return events.some((key) => visibleFastKeys.has(key))
@@ -250,10 +250,14 @@ export default function PrayerFasting() {
     const total = hours * 60 + minutes
     if (total <= 0) return setError('Enter the hours or minutes you prayed.')
     if (!manual.events.length) return setError('Select at least one event.')
+    // Arrears allowed, never advance (server enforces this too).
+    if (manual.date && manual.date > new Date().toISOString().slice(0, 10)) {
+      return setError('Prayer cannot be logged in advance — past days (arrears) are welcome.')
+    }
     setSaving(true)
     try {
-      await add({ seconds: Math.round(total * 60), events: manual.events })
-      setManual({ hours: '', minutes: '', events: ['general'] })
+      await add({ seconds: Math.round(total * 60), events: manual.events, ...(manual.date ? { date: new Date(`${manual.date}T12:00:00`).toISOString() } : {}) })
+      setManual({ hours: '', minutes: '', events: ['general'], date: new Date().toISOString().slice(0, 10) })
       setError('')
     } catch (err) {
       setError(errorMessage(err))
@@ -316,11 +320,11 @@ export default function PrayerFasting() {
                 <span className="bench-count">{monthFastCount} / {fastTarget} fasts</span>
               </div>
               <div className="book-bar"><i style={{ width: `${fastPct}%` }} /></div>
-              <span className="bench-hint">{fastTarget === 0 ? 'No monthly fasting target set.' : fastPct >= 100 ? 'Monthly fasting target reached!' : `${fastPct}% complete · ${Math.max(0, fastTarget - monthFastCount)} left`}</span>
+              <span className="bench-hint">{fastTarget === 0 ? 'Loading fasting target…' : fastPct >= 100 ? 'Monthly fasting target reached!' : `${fastPct}% complete · ${Math.max(0, fastTarget - monthFastCount)} left`}</span>
             </div>
           </div>
           <form className="msg-form" onSubmit={logFast} style={{ marginTop: 12 }}>
-            <input type="date" value={fastDate} onChange={(e) => setFastDate(e.target.value)} aria-label="Fasting date" />
+            <input type="date" value={fastDate} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setFastDate(e.target.value)} aria-label="Fasting date" />
             <button className="btn pri" type="submit" disabled={fastSaving}><Icon name="plus" /> {fastSaving ? 'Saving…' : 'Log fast'}</button>
           </form>
           <div className="tag-picker">
@@ -380,8 +384,10 @@ export default function PrayerFasting() {
             <form className="msg-form" onSubmit={submitManual}>
               <input type="number" min="0" step="1" placeholder="Hours" value={manual.hours} onChange={(e) => setManual((f) => ({ ...f, hours: e.target.value }))} style={{ maxWidth: 110 }} />
               <input type="number" min="0" max="59" step="1" placeholder="Minutes" value={manual.minutes} onChange={(e) => setManual((f) => ({ ...f, minutes: e.target.value }))} style={{ maxWidth: 110 }} />
+              <input type="date" value={manual.date} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setManual((f) => ({ ...f, date: e.target.value }))} aria-label="Prayer date (past days allowed, never in advance)" />
               <button className="btn pri" type="submit" disabled={saving}><Icon name="plus" /> Add time</button>
             </form>
+            <span className="bench-hint">Arrears welcome — log past days you missed. Prayer is never logged in advance. Daily target: {dailyTarget} min ({roleLabel}).</span>
             <div className="tag-picker">
               <span className="tag-picker-label">Events:</span>
               {audiences.map((a) => (

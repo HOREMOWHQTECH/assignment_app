@@ -1,0 +1,190 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  bibleRange,
+  computeTargets2027,
+  derivedFastingTarget,
+  derivedSoulTarget,
+  prayerDateProblem,
+  prayerDays,
+  prayerTargetMinutes,
+  resolveTargets2027,
+  titleMatches,
+} from '../lib/targets2027.js'
+import { TARGETS_2027_DEFAULTS } from '../constants/targets2027.js'
+import { seedConfigDefaults } from '../scripts/seed.js'
+
+const config = resolveTargets2027(null)
+const NOW = new Date('2027-03-01T12:00:00.000Z')
+const component = (conference, key) => conference.components.find((c) => c.key === key)
+
+test('prayer days: 1 Jan 2027 through day before conference start, inclusive', () => {
+  assert.equal(prayerDays('2027-01-01', '2027-04-06'), 95) // Women: Jan 1–Apr 5
+  assert.equal(prayerDays('2027-01-01', '2027-07-20'), 200) // Ministers
+  assert.equal(prayerDays('2027-01-01', '2027-08-31'), 242) // Youth
+  assert.equal(prayerDays('2027-01-01', '2027-12-14'), 347) // General, not 365
+  assert.equal(prayerDays('2027-01-01', '2027-01-01'), 0)
+  assert.equal(prayerDays('2027-01-02', '2027-01-01'), 0)
+})
+
+test('prayer targets: member 1h/day, leader 1.5h/day', () => {
+  assert.equal(prayerTargetMinutes(config, 'women', 'members').targetMinutes, 95 * 60)
+  assert.equal(prayerTargetMinutes(config, 'women', 'leaders').targetMinutes, 95 * 90)
+  assert.equal(prayerTargetMinutes(config, 'general', 'members').targetMinutes, 347 * 60)
+  assert.equal(prayerTargetMinutes(config, 'general', 'leaders').targetMinutes, 347 * 90)
+})
+
+test('fasting derives twice a month pro-rated per conference period', () => {
+  assert.equal(derivedFastingTarget(config, 'women'), 6) // Jan–Mar full, Apr 1–5 rounds to 0
+  assert.equal(derivedFastingTarget(config, 'ministries'), 13) // Jan–Jun + Jul 1–19 → 1
+  assert.equal(derivedFastingTarget(config, 'youth'), 16) // Jan–Jul + Aug 1–30 → 2
+  assert.equal(derivedFastingTarget(config, 'general'), 23) // Jan–Nov + Dec 1–13 → 1
+})
+
+test('souls derive one per six months, capped at two a year', () => {
+  assert.equal(derivedSoulTarget(config, 'women'), 0) // none due before April
+  assert.equal(derivedSoulTarget(config, 'ministries'), 1)
+  assert.equal(derivedSoulTarget(config, 'youth'), 1)
+  assert.equal(derivedSoulTarget(config, 'general'), 2)
+})
+
+test('bible ranges: Proverbs–Song, Proverbs–Isaiah, Proverbs–Ezekiel', () => {
+  assert.equal(bibleRange('Proverbs', 'Song of Solomon').chapters, 31 + 12 + 8)
+  assert.equal(bibleRange('Proverbs', 'Isaiah').chapters, 31 + 12 + 8 + 66)
+  assert.equal(bibleRange('Proverbs', 'Ezekiel').chapters, 31 + 12 + 8 + 66 + 52 + 5 + 48)
+  assert.equal(bibleRange('Ezekiel', 'Proverbs').chapters, 0)
+})
+
+test('gender: man has no Women conference, woman does, admin sees all', () => {
+  const man = computeTargets2027({ user: { role: 'member', gender: 'male' }, now: NOW })
+  assert.deepEqual(man.conferences.map((c) => c.key), ['ministries', 'youth', 'general'])
+  const woman = computeTargets2027({ user: { role: 'member', gender: 'female' }, now: NOW })
+  assert.deepEqual(woman.conferences.map((c) => c.key), ['women', 'ministries', 'youth', 'general'])
+  const admin = computeTargets2027({ user: { role: 'admin', gender: 'male' }, now: NOW })
+  assert.equal(admin.conferences.length, 4)
+})
+
+test('role rates and hours prayed/left/percent per conference', () => {
+  const sessions = [
+    { minutes: 60, date: '2027-01-01T06:00:00Z' },
+    { minutes: 180, date: '2027-01-02T06:00:00Z' }, // extra not banked over daily rate
+    { minutes: 60, date: '2026-12-31T06:00:00Z' }, // before counting period
+    { minutes: 60, date: '2027-04-06T06:00:00Z' }, // conference day: too late for Women
+  ]
+  const member = computeTargets2027({
+    user: { role: 'member', gender: 'female' }, sessions, now: new Date('2027-04-10T00:00:00Z'),
+  })
+  const women = member.conferences.find((c) => c.key === 'women')
+  assert.equal(women.prayer.hoursPrayed, 2) // 60 + capped 60
+  assert.equal(women.prayer.rawHoursPrayed, 4)
+  assert.equal(women.prayer.targetHours, 95)
+  assert.equal(women.prayer.hoursLeft, 93)
+  assert.equal(women.prayer.percent, 2)
+  // The April session does count toward General.
+  const general = member.conferences.find((c) => c.key === 'general')
+  assert.equal(general.prayer.hoursPrayed, 3)
+
+  const leader = computeTargets2027({
+    user: { role: 'leader', gender: 'female' }, sessions, now: new Date('2027-04-10T00:00:00Z'),
+  })
+  const leaderWomen = leader.conferences.find((c) => c.key === 'women')
+  assert.equal(leaderWomen.prayer.targetHours, 142.5)
+  assert.equal(leaderWomen.prayer.dailyMinutes, 90)
+  assert.equal(leaderWomen.prayer.hoursPrayed, 2.5) // 60 + capped 90
+})
+
+test('milestones: books/messages/bible/fasting/souls per conference', () => {
+  const result = computeTargets2027({ user: { role: 'member', gender: 'female' }, now: NOW })
+  const byKey = Object.fromEntries(result.conferences.map((c) => [c.key, c]))
+  assert.equal(component(byKey.women, 'books').target, 3)
+  assert.equal(component(byKey.women, 'messages').target, 30)
+  assert.equal(component(byKey.women, 'bible').target, 51)
+  assert.deepEqual(component(byKey.women, 'books').requiredTitles, [
+    'Understanding Witchcrafts and their activities in the Church',
+    'Instructions to Women on Godly Living with any kind of Husband',
+  ])
+  assert.equal(component(byKey.ministries, 'books').target, 6)
+  assert.equal(component(byKey.ministries, 'messages').target, 60)
+  assert.equal(component(byKey.ministries, 'bible').target, 117)
+  assert.equal(component(byKey.youth, 'books').target, 6)
+  assert.equal(component(byKey.youth, 'messages').target, 60)
+  assert.equal(component(byKey.general, 'books').target, 9) // all adult books
+  assert.equal(component(byKey.general, 'messages').target, 100)
+  assert.equal(component(byKey.general, 'bible').target, 222)
+  assert.equal(component(byKey.general, 'fasting').target, 23)
+  assert.equal(component(byKey.general, 'souls').target, 2)
+})
+
+test('youth audience follows the 10-book youth list', () => {
+  const result = computeTargets2027({
+    user: { role: 'member', gender: 'male', event: 'youth' }, now: NOW,
+  })
+  const general = result.conferences.find((c) => c.key === 'general')
+  assert.equal(component(general, 'books').target, 10)
+  assert.equal(result.audience, 'youth')
+})
+
+test('book completion matches library titles, required-before-Women tracked', () => {
+  const books = [
+    { id: 'b1', title: 'Understanding Witchcrafts and their activities in the Church' },
+    { id: 'b2', title: 'Faith in God that Gives Success and Victory to the Righteous' },
+    { id: 'b3', title: 'Some Other Book' },
+  ]
+  const result = computeTargets2027({
+    user: { role: 'member', gender: 'female' },
+    books,
+    bookProgress: [
+      { bookId: 'b1', completed: true },
+      { bookId: 'b2', completed: true },
+      { bookId: 'b3', completed: true },
+    ],
+    now: NOW,
+  })
+  const women = result.conferences.find((c) => c.key === 'women')
+  assert.equal(component(women, 'books').logged, 2)
+  assert.deepEqual(component(women, 'books').missingRequired, [
+    'Instructions to Women on Godly Living with any kind of Husband',
+  ])
+  assert.equal(titleMatches('Man does not live in the righteousness of God for too long, Except…',
+    'Man does not live in the righteousness of God for too long'), true)
+})
+
+test('future-dated prayer rejected, arrears allowed', () => {
+  const now = new Date('2027-02-01T12:00:00Z')
+  assert.match(prayerDateProblem('2027-02-02T00:00:00Z', now), /advance/)
+  assert.equal(prayerDateProblem('2027-01-15T00:00:00Z', now), '')
+  assert.equal(prayerDateProblem(undefined, now), '')
+  assert.match(prayerDateProblem('not-a-date', now), /valid/)
+})
+
+test('admin override: custom dates/rates/targets win over defaults', () => {
+  const custom = resolveTargets2027({
+    prayerDailyMinutes: { members: 30 },
+    conferences: { women: { startDate: '2027-05-01', messages: 10, fasting: 4, souls: 1 } },
+  })
+  assert.equal(custom.prayerDailyMinutes.members, 30)
+  assert.equal(custom.prayerDailyMinutes.leaders, 90) // untouched default kept
+  assert.equal(prayerDays(custom.periodStart, custom.conferences.women.startDate), 120)
+  assert.equal(derivedFastingTarget(custom, 'women'), 4)
+  assert.equal(derivedSoulTarget(custom, 'women'), 1)
+  assert.equal(custom.conferences.women.messages, 10)
+  assert.equal(custom.conferences.general.messages, 100)
+})
+
+test('seed is idempotent and never overwrites Admin custom values', async () => {
+  const store = new Map()
+  const fakeSetting = {
+    async updateOne(filter, update, options) {
+      assert.equal(options.upsert, true)
+      assert.ok(update.$setOnInsert, 'seed must use $setOnInsert only')
+      assert.equal(update.$set, undefined)
+      if (!store.has(filter.key)) store.set(filter.key, structuredClone(update.$setOnInsert.value))
+    },
+  }
+  await seedConfigDefaults(fakeSetting)
+  assert.deepEqual(store.get('targets-2027'), TARGETS_2027_DEFAULTS)
+  // Admin customises, then a redeploy re-seeds: custom value survives.
+  store.get('targets-2027').conferences.women.startDate = '2027-05-01'
+  await seedConfigDefaults(fakeSetting)
+  assert.equal(store.get('targets-2027').conferences.women.startDate, '2027-05-01')
+})

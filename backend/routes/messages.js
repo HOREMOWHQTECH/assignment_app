@@ -12,11 +12,32 @@ export const messagesRouter = Router()
 messagesRouter.use(protect)
 
 // A logged message counts toward ALL conferences applicable to the user
-// (Women only for female users/admins). Summary targets are the admin
-// `benchmarks` config per conference.
-async function summaryFor(user, totalLogged) {
-  const benchmarks = await getConfig('benchmarks')
-  return { totalLogged, conferences: messageConferenceSummary(user, benchmarks, totalLogged) }
+// (Women only for female users/admins). Summary targets are the 2027
+// per-conference message milestones (30/60/60/100 by default).
+async function summaryFor(user, totalLogged, messages = null) {
+  const targets2027 = await getConfig('targets-2027')
+  const periodStart = new Date(`${targets2027.periodStart}T00:00:00.000Z`).getTime()
+  const benchmarks = {}
+  const loggedByKey = {}
+  for (const [key, conference] of Object.entries(targets2027.conferences || {})) {
+    benchmarks[key] = conference.messages
+    const start = new Date(`${conference.startDate}T00:00:00.000Z`).getTime()
+    loggedByKey[key] = messages
+      ? messages.filter((entry) => {
+          const time = new Date(entry.date).getTime()
+          return time >= periodStart && time < start
+        }).length
+      : totalLogged
+  }
+  const conferences = messageConferenceSummary(user, benchmarks, totalLogged).map((row) => ({
+    ...row,
+    logged: loggedByKey[row.key] ?? row.logged,
+    remaining: Math.max(0, row.target - (loggedByKey[row.key] ?? row.logged)),
+    percent: row.target > 0
+      ? Math.min(100, Math.round(((loggedByKey[row.key] ?? row.logged) / row.target) * 100))
+      : null,
+  }))
+  return { totalLogged, conferences }
 }
 
 messagesRouter.get(
@@ -24,7 +45,7 @@ messagesRouter.get(
   asyncHandler(async (req, res) => {
     const entries = (await Message.find({ user: req.user.id }).sort({ date: -1, createdAt: -1 }).lean())
       .map(serializeUserEntry)
-    res.json({ entries, summary: await summaryFor(req.dbUser, entries.length) })
+    res.json({ entries, summary: await summaryFor(req.dbUser, entries.length, entries) })
   }),
 )
 
@@ -43,10 +64,10 @@ messagesRouter.post(
       audiences: visibleConferenceKeys(req.dbUser),
       date,
     })
-    const totalLogged = await Message.countDocuments({ user: req.user.id })
+    const all = await Message.find({ user: req.user.id }).select('date').lean()
     res.status(201).json({
       entry: serializeUserEntry(entry),
-      summary: await summaryFor(req.dbUser, totalLogged),
+      summary: await summaryFor(req.dbUser, all.length, all),
     })
   }),
 )
@@ -56,7 +77,7 @@ messagesRouter.delete(
   asyncHandler(async (req, res) => {
     const entry = await Message.findOneAndDelete({ _id: req.params.id, user: req.user.id })
     if (!entry) throw notFound('Message not found')
-    const totalLogged = await Message.countDocuments({ user: req.user.id })
-    res.json({ ok: true, summary: await summaryFor(req.dbUser, totalLogged) })
+    const all = await Message.find({ user: req.user.id }).select('date').lean()
+    res.json({ ok: true, summary: await summaryFor(req.dbUser, all.length, all) })
   }),
 )

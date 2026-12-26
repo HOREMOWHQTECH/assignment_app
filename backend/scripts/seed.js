@@ -7,6 +7,17 @@ import { BookProgress } from '../schema/BookProgress.js'
 import { Setting } from '../schema/Setting.js'
 import { User } from '../schema/User.js'
 
+// Idempotent config seed: $setOnInsert only, so re-running the seed
+// (or AUTO_SEED on deploy) creates missing config docs — including
+// targets-2027 — and NEVER overwrites values an Admin customised.
+export async function seedConfigDefaults(SettingModel = Setting) {
+  await Promise.all(
+    Object.entries(CONFIG_DEFAULTS).map(([key, value]) =>
+      SettingModel.updateOne({ key }, { $setOnInsert: { value } }, { upsert: true }),
+    ),
+  )
+}
+
 export async function seedDatabase() {
   await connectDB()
 
@@ -19,11 +30,7 @@ export async function seedDatabase() {
     { $set: { event: '' } },
   )
 
-  await Promise.all(
-    Object.entries(CONFIG_DEFAULTS).map(([key, value]) =>
-      Setting.updateOne({ key }, { $setOnInsert: { value } }, { upsert: true }),
-    ),
-  )
+  await seedConfigDefaults()
 
   return true
 }

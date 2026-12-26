@@ -7,7 +7,7 @@ import { AUDIENCES, visibleAudiences } from '../data/messages.js'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { SOUL_TAGS, SOUL_TAG_LABEL } from '../data/souls.js'
 import { useSouls } from '../api/souls.js'
-import { useSoulTargets } from '../api/admin.js'
+import { useReportSummary } from '../api/reports.js'
 import { errorMessage } from '../api/client.js'
 
 const LABEL = Object.fromEntries(AUDIENCES.map((a) => [a.key, a.label]))
@@ -26,7 +26,19 @@ export default function SoulWinning() {
   const { user } = useAuth()
   const audiences = visibleAudiences(user)
   const { souls, add, remove, update } = useSouls()
-  const { targets } = useSoulTargets()
+  const { data: report } = useReportSummary()
+  const targets = Object.fromEntries(
+    (report?.conferences || []).map((c) => [
+      c.key,
+      c.components?.find((entry) => entry.key === 'souls')?.target || 0,
+    ]),
+  )
+  const loggedByKey = Object.fromEntries(
+    (report?.conferences || []).map((c) => [
+      c.key,
+      c.components?.find((entry) => entry.key === 'souls')?.logged || 0,
+    ]),
+  )
   const [event, setEvent] = useState('all')
   const [form, setForm] = useState(emptyForm)
   const [editingId, setEditingId] = useState(null)
@@ -110,7 +122,7 @@ export default function SoulWinning() {
 
         <div className="bench-grid">
           {audiences.map((a) => {
-            const count = perEvent[a.key]
+            const count = loggedByKey[a.key] ?? perEvent[a.key]
             const target = targets[a.key] || 0
             const pct = target ? Math.min(100, Math.round((count / target) * 100)) : 0
             const done = target > 0 && count >= target

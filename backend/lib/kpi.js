@@ -140,6 +140,8 @@ function normalizeEventEntry(entry) {
 export function normalizeLegacyConfig(key, value) {
   if (!isObject(value)) return {}
   if (key === 'settings') return value
+  // 2027 targets are already canonical; mergeConfig fills defaults.
+  if (key === 'targets-2027') return value
 
   if (key === 'prayer-targets') {
     const result = {}

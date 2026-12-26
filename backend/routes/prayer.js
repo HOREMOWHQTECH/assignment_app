@@ -5,6 +5,7 @@ import { PrayerSession } from '../schema/PrayerSession.js'
 import { asyncHandler, badRequest, notFound } from '../lib/errors.js'
 import { events } from '../lib/validation.js'
 import { serializeUserEntry } from '../lib/serialize.js'
+import { prayerDateProblem } from '../lib/targets2027.js'
 
 export const prayerRouter = Router()
 prayerRouter.use(protect)
@@ -34,6 +35,9 @@ prayerRouter.post(
   idempotent('prayer'),
   asyncHandler(async (req, res) => {
     const seconds = durationSeconds(req.body || {})
+    // Arrears allowed, never advance: future-dated prayer is rejected.
+    const dateProblem = prayerDateProblem(req.body?.date)
+    if (dateProblem) throw badRequest(dateProblem)
     const session = await PrayerSession.create({
       user: req.user.id,
       seconds,
