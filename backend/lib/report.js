@@ -67,6 +67,7 @@ export async function computeReport(userId, filterKey = null) {
     books,
     bookProgress: bookDocs,
     bibleEntries: bibleDoc?.entries || [],
+    commentaryEntries: bibleDoc?.commentaryEntries || [],
   })
   const conferences = result.conferences
   const selectedKey =
@@ -195,18 +196,18 @@ export async function computeReport(userId, filterKey = null) {
       unit: 'chapters',
       lastLoggedAt: bibleDoc?.updatedAt ? new Date(bibleDoc.updatedAt).toISOString() : null,
     }),
-    ...(result.isLeader
+    ...(result.isLeader && sel('bible').commentary
       ? [{
           key: 'commentary',
           label: 'Commentary (leaders)',
-          path: '/commentaries',
-          logged: sel('bible').logged,
-          target: sel('bible').target,
-          remaining: Math.max(0, sel('bible').target - sel('bible').logged),
+          path: '/bible-study',
+          logged: sel('bible').commentary.logged,
+          target: sel('bible').commentary.target,
+          remaining: sel('bible').commentary.remaining,
           unit: 'chapters',
-          percent: sel('bible').percent,
-          statusText: simpleStatus(sel('bible')),
-          lastLoggedAt: null,
+          percent: sel('bible').commentary.percent,
+          statusText: simpleStatus(sel('bible').commentary),
+          lastLoggedAt: bibleDoc?.updatedAt ? new Date(bibleDoc.updatedAt).toISOString() : null,
         }]
       : []),
     assignment({

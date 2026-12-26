@@ -60,6 +60,34 @@ Real data only; nothing is mocked or defaulted to a sample value.
 TypeScript shapes: `frontend/src/api/types.d.ts`. Mobile should mirror
 them and render null percents as a dash.
 
+## Bible — `GET /bible/books`, `GET/POST /bible/progress`
+
+- `GET /bible/books` → `{ books, assignment }`. `books` is the
+  canonical 66 books with real chapter counts (served from backend
+  constants, never seeded/deleted) merged with Admin custom books.
+  `assignment` is the Admin `targets-2027` Bible range (default
+  **Proverbs–Ezekiel, 222 chapters**: Proverbs 31, Ecclesiastes 12,
+  Song of Solomon 8, Isaiah 66, Jeremiah 52, Lamentations 5, Ezekiel
+  48) with `books[]` (`done/remaining/percent/complete` per book),
+  `logged/target/remaining/percent`, and `milestones[]` per visible
+  conference (Women Proverbs–Song of Solomon 51, Ministers/Youth
+  Proverbs–Isaiah 117, General Proverbs–Ezekiel 222 by default; a man
+  never receives Women). Leaders also get `commentary` (separate
+  progress over the same ranges) + `commentaryNote`; everyone gets
+  the cannot-read `audio` note.
+- `GET /bible/progress` → `{ progress, commentaryProgress, recent,
+  assignment }` (progress maps book → chapter → `done|progress`).
+- `POST /bible/progress` (alias `/bible/progress/book`, `/bible/log`):
+  chapter `{ book, chapter, status: done|progress|'' }`, or shortcut
+  `{ book, completed: true|false }` marking the whole book completed
+  (all chapters done) / unmarking it (all its chapters cleared).
+  `scope: 'commentary'` writes leaders' separate commentary progress
+  (403 for non-leaders); default `scope: 'bible'`. Persisted per user;
+  the response returns fresh progress + assignment milestones. Bible
+  percent is one of the six equal-weighted components in every
+  conference percent and the dashboard hero overall, so marking
+  chapters/books moves both.
+
 ## Audiences (books & commentaries)
 
 Books: every Book document is listed and readable by every signed-in

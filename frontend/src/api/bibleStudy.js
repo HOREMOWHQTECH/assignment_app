@@ -1,30 +1,32 @@
 import { useCallback, useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client.js'
+import { bibleStats, nextChapterStatus } from '../lib/bible.js'
 
-export function bibleStats(progress, books) {
-  let done = 0
-  let inProgress = 0
-  let booksComplete = 0
-  for (const book of books) {
-    const chapters = progress[book.name] || {}
-    const doneCount = Object.values(chapters).filter((status) => status === 'done').length
-    done += doneCount
-    inProgress += Object.values(chapters).filter((status) => status === 'progress').length
-    if (doneCount === book.chapters) booksComplete += 1
-  }
-  return { done, inProgress, booksComplete }
-}
+export { bibleStats }
 
 const BOOKS_KEY = ['bible', 'books']
 const PROGRESS_KEY = ['bible', 'progress']
 
-export function useBibleBooks() {
-  const query = useQuery({
+function useBibleBooksQuery() {
+  return useQuery({
     queryKey: BOOKS_KEY,
-    queryFn: async () => (await api('/bible/books')).books,
+    // Canonical 66 books + custom, plus the Admin 2027 assignment
+    // (ranges/milestones, gender-filtered) from the backend.
+    queryFn: async () => {
+      const data = await api('/bible/books')
+      return { books: data.books || [], assignment: data.assignment || null }
+    },
   })
-  return query.data || []
+}
+
+export function useBibleBooks() {
+  return useBibleBooksQuery().data?.books || []
+}
+
+export function useBibleAssignment() {
+  const query = useBibleBooksQuery()
+  return { assignment: query.data?.assignment || null, loading: query.isLoading }
 }
 
 /** Fetches scripture text for a reference like "John 3:16" (cached server-side). */
@@ -47,36 +49,74 @@ export function useBibleProgress() {
     queryKey: PROGRESS_KEY,
     queryFn: async () => {
       const data = await api('/bible/progress')
-      return { progress: data.progress || {}, recent: data.recent || [] }
+      return {
+        progress: data.progress || {},
+        commentaryProgress: data.commentaryProgress || {},
+        recent: data.recent || [],
+        assignment: data.assignment || null,
+      }
     },
   })
 
   const mutation = useMutation({
-    mutationFn: ({ book, chapter, status }) => api('/bible/progress', {
-      method: 'POST',
-      body: { book, chapter, status },
-    }),
-    onSuccess: (data) =>
+    mutationFn: (body) => api('/bible/progress', { method: 'POST', body }),
+    onSuccess: (data) => {
       queryClient.setQueryData(PROGRESS_KEY, (old) => ({
         progress: data.progress,
+        commentaryProgress: data.commentaryProgress || old?.commentaryProgress || {},
         recent: data.recent || old?.recent || [],
-      })),
+        assignment: data.assignment || old?.assignment || null,
+      }))
+      if (data.assignment) {
+        queryClient.setQueryData(BOOKS_KEY, (old) =>
+          old ? { ...old, assignment: data.assignment } : old,
+        )
+      }
+      // Bible % counts in the dashboard hero/conferences and the
+      // detail-page KPI cards: refetch both after every mark/unmark.
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      queryClient.invalidateQueries({ queryKey: ['reports', 'summary'] })
+    },
   })
 
-  const cycleChapter = useCallback((bookName, chapter) => {
-    const current = queryClient.getQueryData(PROGRESS_KEY)?.[bookName]?.[chapter]
-    const status = !current ? 'done' : current === 'done' ? 'progress' : ''
-    return mutation.mutateAsync({ book: bookName, chapter, status })
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryClient])
+  const cycleChapter = useCallback(
+    (bookName, chapter, scope = 'bible') => {
+      const cached = queryClient.getQueryData(PROGRESS_KEY)
+      const current =
+        scope === 'commentary'
+          ? cached?.commentaryProgress?.[bookName]?.[chapter]
+          : cached?.progress?.[bookName]?.[chapter]
+      return mutation.mutateAsync({
+        book: bookName,
+        chapter,
+        status: nextChapterStatus(current),
+        scope,
+      })
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [queryClient],
+  )
+
+  // Shortcut: mark a whole book completed (all chapters) or unmark it.
+  const setBookComplete = useCallback(
+    (bookName, completed, scope = 'bible') =>
+      mutation.mutateAsync({ book: bookName, completed, scope }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [queryClient],
+  )
 
   const progress = query.data?.progress || {}
+  const commentaryProgress = query.data?.commentaryProgress || {}
   const recent = query.data?.recent || []
   return {
     progress,
+    commentaryProgress,
     recent,
+    assignment: query.data?.assignment || null,
     loading: query.isLoading,
+    saving: mutation.isPending,
     cycleChapter,
+    setBookComplete,
     stats: useMemo(() => bibleStats(progress, books), [progress, books]),
   }
 }

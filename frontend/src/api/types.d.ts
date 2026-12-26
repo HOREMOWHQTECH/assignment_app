@@ -39,6 +39,15 @@ export interface ConferenceComponent {
   rangeLabel?: string
   commentaryForLeaders?: boolean
   commentaryNote?: string
+  books?: BibleBookProgress[]
+  /** Leaders only: separate commentary progress, never mirrored. */
+  commentary?: {
+    logged: number
+    target: number
+    remaining: number
+    percent: number | null
+    books: BibleBookProgress[]
+  } | null
   // books + bible
   audioNote?: string
   listenRepeats?: number
@@ -118,4 +127,60 @@ export interface DashboardResponse {
   assignments: DashboardAssignment[]
   assignment2027: Assignment2027Summary
   report: unknown
+}
+
+export interface BibleBook {
+  id: string
+  name: string
+  chapters: number
+  testament: 'ot' | 'nt' | 'custom'
+  custom: boolean
+}
+
+export interface BibleBookProgress {
+  name: string
+  chapters: number
+  done: number
+  remaining: number
+  percent: number
+  complete: boolean
+}
+
+export interface BibleMilestone {
+  key: 'women' | 'ministries' | 'youth' | 'general'
+  label: string
+  from: string
+  to: string
+  rangeLabel: string
+  logged: number
+  target: number
+  remaining: number
+  percent: number | null
+  books: BibleBookProgress[]
+  commentary: {
+    logged: number
+    target: number
+    remaining: number
+    percent: number | null
+    books: BibleBookProgress[]
+  } | null
+}
+
+/** GET /bible/books + /bible/progress assignment (Admin 2027 ranges). */
+export interface BibleAssignment {
+  from: string
+  to: string
+  rangeLabel: string
+  totalChapters: number
+  logged: number
+  remaining: number
+  percent: number | null
+  books: BibleBookProgress[]
+  booksComplete: number
+  /** Visible conferences only — a man never receives Women. */
+  milestones: BibleMilestone[]
+  commentaryForLeaders: boolean
+  commentaryNote: string
+  commentary: BibleMilestone['commentary']
+  audio: { listenRepeats: number; note: string }
 }

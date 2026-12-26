@@ -1,7 +1,6 @@
 import { pathToFileURL } from 'node:url'
 import { connectDB, disconnectDB } from '../lib/db.js'
 import { CONFIG_DEFAULTS } from '../constants/defaults.js'
-import { BibleBook } from '../schema/BibleBook.js'
 import { Book } from '../schema/Book.js'
 import { BookProgress } from '../schema/BookProgress.js'
 import { Setting } from '../schema/Setting.js'
@@ -24,7 +23,8 @@ export async function seedDatabase() {
   await Book.deleteMany({ custom: { $ne: true } })
   const realBookIds = await Book.distinct('id', { custom: true })
   await BookProgress.deleteMany({ bookId: { $nin: realBookIds } })
-  await BibleBook.deleteMany({ custom: { $ne: true } })
+  // Canonical Bible books are served from constants/bible-books.js and
+  // custom BibleBook docs are Admin data: neither is seeded/deleted here.
   await User.updateMany(
     { event: 'December (General) Conference' },
     { $set: { event: '' } },

@@ -236,6 +236,7 @@ export function computeTargets2027({
   books = [],
   bookProgress = [],
   bibleEntries = [],
+  commentaryEntries = [],
   now = new Date(),
 } = {}) {
   const config = resolveTargets2027(storedConfig)
@@ -261,12 +262,19 @@ export function computeTargets2027({
     requiredTitles.some((own) => titleMatches(own, title)),
   )
 
-  const bibleDone = new Map()
-  for (const entry of bibleEntries || []) {
-    if (entry.status !== 'done') continue
-    if (!bibleDone.has(entry.book)) bibleDone.set(entry.book, new Set())
-    bibleDone.get(entry.book).add(entry.chapter)
+  const doneByBook = (entries) => {
+    const map = new Map()
+    for (const entry of entries || []) {
+      if (entry.status !== 'done') continue
+      if (!map.has(entry.book)) map.set(entry.book, new Set())
+      map.get(entry.book).add(entry.chapter)
+    }
+    return map
   }
+  const bibleDone = doneByBook(bibleEntries)
+  // Leaders' commentary is its OWN progress over the same range,
+  // never mirrored from Bible chapters.
+  const commentaryDone = doneByBook(commentaryEntries)
 
   const conferences = CONFERENCE_ORDER_2027.filter((key) => visible.includes(key)).map((key) => {
     const conference = config.conferences?.[key] || {}
@@ -292,10 +300,25 @@ export function computeTargets2027({
         : requiredTitles.filter((title) => !completedRequired.includes(title))
 
     const range = bibleRange(conference.bibleFrom, conference.bibleTo)
-    const bibleLogged = range.books.reduce(
-      (sum, book) => sum + Math.min(book.chapters, bibleDone.get(book.name)?.size || 0),
-      0,
-    )
+    const loggedInRange = (doneMap) =>
+      range.books.reduce(
+        (sum, book) => sum + Math.min(book.chapters, doneMap.get(book.name)?.size || 0),
+        0,
+      )
+    const bibleLogged = loggedInRange(bibleDone)
+    const commentaryLogged = loggedInRange(commentaryDone)
+    const rangeBooks = (doneMap) =>
+      range.books.map((book) => {
+        const done = Math.min(book.chapters, doneMap.get(book.name)?.size || 0)
+        return {
+          name: book.name,
+          chapters: book.chapters,
+          done,
+          remaining: Math.max(0, book.chapters - done),
+          percent: targetPercent(done, book.chapters) ?? 0,
+          complete: done >= book.chapters,
+        }
+      })
 
     const soulLogged = countInWindow(souls, fromMs, toMs)
     const abiding = (souls || []).filter((soul) => {
@@ -331,6 +354,17 @@ export function computeTargets2027({
         rangeLabel: `${conference.bibleFrom || ''}–${conference.bibleTo || ''}`,
         commentaryForLeaders: Boolean(config.commentaryForLeaders) && isLeader,
         commentaryNote: isLeader ? config.commentaryNote || '' : '',
+        books: rangeBooks(bibleDone),
+        commentary:
+          Boolean(config.commentaryForLeaders) && isLeader
+            ? {
+                logged: commentaryLogged,
+                target: range.chapters,
+                remaining: Math.max(0, range.chapters - commentaryLogged),
+                percent: targetPercent(commentaryLogged, range.chapters),
+                books: rangeBooks(commentaryDone),
+              }
+            : null,
         audioNote: config.audio?.note || '',
         listenRepeats: config.audio?.listenRepeats ?? 3,
       }),

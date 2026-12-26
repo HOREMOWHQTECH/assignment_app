@@ -21,6 +21,8 @@ const bibleProgressSchema = new Schema(
   {
     user: { type: Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
     entries: { type: [bibleEntrySchema], default: [] },
+    // Leaders' commentary chapters: separate progress, same book/chapter shape.
+    commentaryEntries: { type: [bibleEntrySchema], default: [] },
     recent: { type: [bibleRecentSchema], default: [] },
   },
   { timestamps: true },

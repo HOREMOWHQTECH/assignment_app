@@ -52,8 +52,15 @@ goals, messages summary, config); a woman does. Admins see all four.
   title matches the required title (normalized, containment-tolerant).
   Books/Bible progress has no per-item completion date, so current
   completed progress counts as-is.
-- **Bible.** Proverbs–Ezekiel for everyone; **leaders also read the
-  commentary** alongside (note shown to leaders; Admin-editable).
+- **Bible.** Proverbs–Ezekiel for everyone (7 books, 222 chapters:
+  Proverbs 31, Ecclesiastes 12, Song of Solomon 8, Isaiah 66,
+  Jeremiah 52, Lamentations 5, Ezekiel 48 — listed with real chapter
+  counts on the Bible page, each book markable completed/unmarked in
+  one tap, chapters individually cyclable). **Leaders also read the
+  commentary** alongside, tracked as separate commentary progress over
+  the same ranges (never mirrored from Bible chapters, not part of
+  the six-component overall). Bible percent counts in every
+  conference percent and the dashboard hero overall.
 - **Messages.** 100/year, milestones above; a logged message counts
   toward every applicable conference whose start it precedes.
 - **Fasting.** Twice a month, derived per conference period:
@@ -119,7 +126,6 @@ not recompute targets.
 
 No manual seed is required: defaults merge on read, and
 `AUTO_SEED=true` (or `npm --prefix backend run seed`) insert-only
-creates the `targets-2027` doc if missing. Note the existing seed
-also cleans non-custom books/Bible books — that behaviour is
-unchanged. After deploy, an Admin can review/edit everything under
+creates the `targets-2027` doc if missing. Canonical Bible books are served from backend constants (not seeded
+or deleted); Admin custom Bible books are preserved. After deploy, an Admin can review/edit everything under
 Admin → "2027 assignment targets"; edits survive future deploys.

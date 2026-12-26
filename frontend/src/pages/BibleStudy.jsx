@@ -2,45 +2,62 @@ import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
-import { getLevel } from '../data/bible.js'
-import { useBibleProgress, useBibleBooks, bibleStats } from '../api/bibleStudy.js'
+import {
+  useBibleAssignment,
+  useBibleBooks,
+  useBibleProgress,
+} from '../api/bibleStudy.js'
 import { useReportSummary } from '../api/reports.js'
 import { ConferenceKpiGrid, componentKpiRows } from '../components/ConferenceKpi.jsx'
+import { bookPercent, doneCount, isBookComplete } from '../lib/bible.js'
 
 const TABS = [
+  { key: 'assignment', label: '2027 Assignment' },
   { key: 'all', label: 'All Books' },
-  { key: 'ot', label: 'Old Testament' },
-  { key: 'nt', label: 'New Testament' },
 ]
 
-function BookRow({ book, chapters, onCycle }) {
+function BookRow({ book, chapters, scope, saving, onCycle, onToggleComplete }) {
   const [open, setOpen] = useState(false)
-  const done = Object.values(chapters).filter((s) => s === 'done').length
-  const pct = Math.round((done / book.chapters) * 100)
-  const level = getLevel(done, book.chapters)
+  const done = doneCount(chapters)
+  const pct = bookPercent(book, chapters)
+  const complete = isBookComplete(book, chapters)
 
   return (
-    <div className={`bs-book${open ? ' open' : ''}`}>
-      <button
-        className="bs-book-head"
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-      >
-        <span className={`bs-lvl ${level.key}`}>
-          <Icon name={level.icon} />
-        </span>
-        <span>
-          <span className="bs-book-name" style={{ display: 'block' }}>{book.name}</span>
-          <span className="bs-book-meta">
-            {done}/{book.chapters} chapters · {level.label}
+    <div className={`bs-book${open ? ' open' : ''}${complete ? ' complete' : ''}`}>
+      <div className="bs-book-row">
+        <button
+          className="bs-book-head"
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+        >
+          <span className="bs-book-text">
+            <span className="bs-book-name">{book.name}</span>
+            <span className="bs-book-meta">
+              {done}/{book.chapters} chapters · {pct}%
+            </span>
           </span>
-        </span>
-        <span className="bs-book-bar">
-          <i style={{ width: `${pct}%` }} />
-        </span>
-        <Icon name="chevD" className="i bs-chev" />
-      </button>
+          <span className="bs-book-bar" aria-hidden="true">
+            <i style={{ width: `${pct}%` }} />
+          </span>
+          <Icon name="chevD" className="i bs-chev" />
+        </button>
+        <button
+          className={`bs-book-toggle${complete ? ' on' : ''}`}
+          type="button"
+          disabled={saving}
+          aria-pressed={complete}
+          aria-label={
+            complete
+              ? `Unmark ${book.name} (${scope})`
+              : `Mark ${book.name} completed (${scope})`
+          }
+          onClick={() => onToggleComplete(book.name, !complete, scope)}
+        >
+          <Icon name="check" />
+          {complete ? 'Unmark' : 'Mark complete'}
+        </button>
+      </div>
       <AnimatePresence initial={false}>
         {open && (
           <motion.div
@@ -58,8 +75,10 @@ function BookRow({ book, chapters, onCycle }) {
                     key={ch}
                     className={`bs-ch${status ? ` ${status}` : ''}`}
                     type="button"
-                    onClick={() => onCycle(book.name, ch)}
-                    title={`Chapter ${ch} — click to cycle: not started → done → in progress`}
+                    disabled={saving}
+                    onClick={() => onCycle(book.name, ch, scope)}
+                    title={`Chapter ${ch} — tap to cycle: not started → done → in progress`}
+                    aria-label={`${book.name} chapter ${ch}${status ? `, ${status}` : ''}`}
                   >
                     {status === 'done' ? <Icon name="check" /> : ch}
                   </button>
@@ -74,53 +93,92 @@ function BookRow({ book, chapters, onCycle }) {
 }
 
 export default function BibleStudy() {
-  const { progress, cycleChapter } = useBibleProgress()
+  const {
+    progress,
+    commentaryProgress,
+    assignment: progressAssignment,
+    saving,
+    cycleChapter,
+    setBookComplete,
+  } = useBibleProgress()
   const books = useBibleBooks()
-  const stats = bibleStats(progress, books)
-  const totalChapters = books.reduce((n, b) => n + b.chapters, 0)
-  const [tab, setTab] = useState('all')
+  const { assignment: booksAssignment } = useBibleAssignment()
+  const assignment = progressAssignment || booksAssignment
+  const [tab, setTab] = useState('assignment')
+  const [scope, setScope] = useState('bible')
   const [query, setQuery] = useState('')
+
+  const assignmentNames = useMemo(
+    () => new Set((assignment?.books || []).map((book) => book.name)),
+    [assignment],
+  )
+  const assignmentBooks = useMemo(
+    () => books.filter((book) => assignmentNames.has(book.name)),
+    [books, assignmentNames],
+  )
+  const activeProgress = scope === 'commentary' ? commentaryProgress : progress
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return books.filter((b) => {
-      if (tab !== 'all' && tab !== 'custom' && b.testament !== tab) return false
-      if (tab === 'custom' && !b.custom) return false
-      if (q && !b.name.toLowerCase().includes(q)) return false
-      return true
-    })
-  }, [tab, query, books])
+    const list = tab === 'assignment' ? assignmentBooks : books
+    return q ? list.filter((b) => b.name.toLowerCase().includes(q)) : list
+  }, [tab, query, books, assignmentBooks])
 
-  const pct = totalChapters ? Math.round((stats.done / totalChapters) * 100) : 0
-  // 2027 Bible-range KPI per conference (Admin targets, backend
-  // gender-filtered) + the cannot-read audio note from the dashboard.
+  // Per-conference Bible KPI (Admin 2027 milestones, backend
+  // gender-filtered: a man never receives Women). Report rows first;
+  // assignment milestones from the Bible API as the live fallback.
   const { data: report, isLoading: reportLoading } = useReportSummary()
-  const kpiRows = componentKpiRows(report?.conferences, 'bible', (entry) => entry.rangeLabel)
-  const audioNote = report?.assignment2027?.audio?.note
-  const commentaryNote = report?.assignment2027?.commentaryNote
+  const reportRows = componentKpiRows(report?.conferences, 'bible', (entry) => entry.rangeLabel)
+  const kpiRows = reportRows.length
+    ? reportRows
+    : (assignment?.milestones || []).map((m) => ({
+        key: m.key,
+        label: m.label,
+        logged: scope === 'commentary' && m.commentary ? m.commentary.logged : m.logged,
+        target: m.target,
+        remaining: scope === 'commentary' && m.commentary ? m.commentary.remaining : m.remaining,
+        percent: scope === 'commentary' && m.commentary ? m.commentary.percent : m.percent,
+        detail: m.rangeLabel,
+      }))
+  const audioNote = report?.assignment2027?.audio?.note || assignment?.audio?.note
+  const commentaryNote = assignment?.commentaryNote
+  const showCommentary = Boolean(assignment?.commentaryForLeaders)
 
   return (
     <AppShell title="Bible Study Tracker">
       <main>
-        <div className="bs-head">
-          <div className="bs-stats">
-            <span className="bs-stat"><Icon name="book" />{stats.done}/{totalChapters} chapters</span>
-            <span className="bs-stat"><Icon name="check" />{stats.booksComplete}/{books.length} books</span>
-            <span className="bs-stat"><Icon name="flame" />{pct}% complete</span>
-          </div>
-        </div>
-
         <ConferenceKpiGrid
           rows={kpiRows}
           unit="chapters"
           ariaLabel="Conference Bible reading targets"
-          loading={reportLoading}
+          loading={reportLoading && !kpiRows.length}
         />
-        {commentaryNote && <p className="dash-note">{commentaryNote}</p>}
+        {showCommentary && commentaryNote && scope === 'commentary' && (
+          <p className="dash-note">{commentaryNote}</p>
+        )}
         {audioNote && <p className="dash-note">{audioNote}</p>}
 
         <div className="bs-filters">
-          <div className="bs-tabs" role="tablist">
+        {showCommentary && (
+          <div className="bs-tabs" role="tablist" aria-label="Progress scope">
+            {[
+              { key: 'bible', label: 'Bible' },
+              { key: 'commentary', label: 'Commentary' },
+            ].map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={scope === t.key}
+                className={scope === t.key ? 'on' : ''}
+                onClick={() => setScope(t.key)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
+          <div className="bs-tabs" role="tablist" aria-label="Book list">
             {TABS.map((t) => (
               <button
                 key={t.key}
@@ -146,24 +204,21 @@ export default function BibleStudy() {
           </label>
         </div>
 
-        <div className="bs-legend">
-          <span><i className="bs-dot" style={{ background: 'var(--accent)' }} /> Done</span>
-          <span><i className="bs-dot" style={{ background: 'var(--amber)' }} /> In progress</span>
-          <span><i className="bs-dot" style={{ background: 'var(--line)' }} /> Not started</span>
-        </div>
-
         <div className="bs-list">
           {filtered.map((book) => (
             <BookRow
               key={book.name}
               book={book}
-              chapters={progress[book.name] || {}}
+              chapters={activeProgress[book.name] || {}}
+              scope={scope}
+              saving={saving}
               onCycle={cycleChapter}
+              onToggleComplete={setBookComplete}
             />
           ))}
           {filtered.length === 0 && (
-            <p style={{ color: 'var(--muted)', textAlign: 'center', padding: '32px 0' }}>
-              No books match your search.
+            <p className="dash-empty">
+              {books.length ? 'No books match your search.' : 'Loading books…'}
             </p>
           )}
         </div>
