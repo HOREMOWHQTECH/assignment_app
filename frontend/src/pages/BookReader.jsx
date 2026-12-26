@@ -975,8 +975,12 @@ export function PhysicalBookReader({
 
   const onSpeechToggle = useCallback(() => {
     if (!speechActive) {
-      lastSpeechTextRef.current = ''
+      if (!currentSpeechText) return
+      // Start inside this tap: iOS Safari only allows speechSynthesis
+      // begun in a user gesture; playing from the effect stayed silent.
+      lastSpeechTextRef.current = currentSpeechText
       setSpeechActive(true)
+      speech.play(currentSpeechText)
       return
     }
     if (speech.paused) {
@@ -988,7 +992,7 @@ export function PhysicalBookReader({
       return
     }
     // Idle between pages — replay the current page's text.
-    lastSpeechTextRef.current = ''
+    lastSpeechTextRef.current = currentSpeechText
     speech.play(currentSpeechText)
   }, [currentSpeechText, speech, speechActive])
 

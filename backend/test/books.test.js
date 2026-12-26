@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BOOK_TABS, bookTabsWithCounts, booksSummary, filterBooks, nextBookProgress, normalizeAudiences } from '../lib/books.js'
+import { BOOK_TABS, bookTabsWithCounts, booksSummary, canUserSeeBook, filterBooks, isWomenBook, nextBookProgress, normalizeAudiences, visibleBooksForUser } from '../lib/books.js'
 import { serializeBook } from '../lib/serialize.js'
 
 const BOOKS = [
@@ -80,13 +80,35 @@ test('normalizeAudiences: casing, comma lists and all/everyone tags', () => {
 })
 
 test('bookTabsWithCounts: honest counts per tab, search combined', () => {
+  const female = { gender: 'female', role: 'member' }
   assert.deepEqual(
-    bookTabsWithCounts(BOOKS).map((t) => [t.key, t.count]),
+    bookTabsWithCounts(BOOKS, '', female).map((t) => [t.key, t.count]),
     [['all', 7], ['general', 3], ['women', 2], ['ministries', 2], ['youth', 1]],
   )
   assert.deepEqual(
-    bookTabsWithCounts(BOOKS, 'alias').map((t) => t.count),
+    bookTabsWithCounts(BOOKS, 'alias', female).map((t) => t.count),
     [1, 0, 1, 1, 0],
+  )
+})
+
+test('a man never sees Women books; female/admin do; everyone books stay', () => {
+  const man = { gender: 'male', role: 'member' }
+  const unknown = { gender: '', role: 'member' }
+  const female = { gender: 'female', role: 'member' }
+  const admin = { gender: 'male', role: 'admin' }
+  assert.equal(isWomenBook({ audiences: ['women'] }), true)
+  assert.equal(isWomenBook({ audiences: ['ministers', 'woman'] }), true)
+  assert.equal(isWomenBook({ audiences: ['all'] }), false)
+  assert.equal(isWomenBook({ audiences: ['general'] }), false)
+  assert.deepEqual(visibleBooksForUser(man, BOOKS).map((b) => b.id), ['a', 'c', 'd', 'e', 'f'])
+  assert.deepEqual(visibleBooksForUser(unknown, BOOKS).map((b) => b.id), ['a', 'c', 'd', 'e', 'f'])
+  assert.equal(visibleBooksForUser(female, BOOKS).length, BOOKS.length)
+  assert.equal(visibleBooksForUser(admin, BOOKS).length, BOOKS.length)
+  assert.equal(canUserSeeBook(man, BOOKS[1]), false)
+  // No Women tab (and no Women count) is returned to a man.
+  assert.deepEqual(
+    bookTabsWithCounts(visibleBooksForUser(man, BOOKS), '', man).map((t) => t.key),
+    ['all', 'general', 'ministries', 'youth'],
   )
 })
 

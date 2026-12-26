@@ -10,6 +10,9 @@ const bookSchema = new Schema(
     pdf: { type: Boolean, default: false },
     pages: { type: Number, default: 0 },
     indexed: { type: Boolean, default: false },
+    // Extraction version of cached page text (lib/pdf-cache.js). A
+    // mismatch re-extracts instead of serving old-order text to audio.
+    textVersion: { type: Number, default: 0 },
     // Structured blocks produced by lib/book-text-cleaner.js:
     // { version, cleanedAt, chapters: [{ title, blocks }], toc, report }
     content: { type: Schema.Types.Mixed, default: null },

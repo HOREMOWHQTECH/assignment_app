@@ -53,12 +53,29 @@ export function normalizeBookTab(audience) {
   return AUDIENCE_ALIASES[tab] || null
 }
 
+// A Women book for the never-show-men rule. Serialized audiences are
+// canonical: a book tagged all/everyone arrives with all four audiences
+// and is for everybody, while an explicit Women tag arrives as women
+// (alone or with other tabs) and stays hidden from men. The backend
+// already removes these; this is defence in depth for cached lists.
+export function isWomenBook(book) {
+  const audiences = normalizeBookAudiences(book?.audiences)
+  return audiences.includes('women') && audiences.length < ALL_AUDIENCES.length
+}
+
+export function visibleBooks(books, { showWomen = false } = {}) {
+  return (books || []).filter((book) => showWomen || !isWomenBook(book))
+}
+
 // Tab + search combined over the full set. Unknown tab matches nothing.
-export function filterBooks(books, { audience = 'all', search = '' } = {}) {
+// Without showWomen, Women books are excluded from every tab and from
+// search — a man never sees them, including under All.
+export function filterBooks(books, { audience = 'all', search = '', showWomen = false } = {}) {
   const tab = normalizeBookTab(audience)
   if (!tab) return []
+  if (tab === 'women' && !showWomen) return []
   const query = String(search || '').trim().toLowerCase()
-  return (books || []).filter((book) => {
+  return visibleBooks(books, { showWomen }).filter((book) => {
     if (tab !== 'all' && !normalizeBookAudiences(book.audiences).includes(tab)) return false
     if (!query) return true
     return (
@@ -127,8 +144,10 @@ export function librarySummary(books, progress = {}) {
 
 // Honest per-tab counts for the current search over the full set:
 // each count is exactly what selecting that tab would show.
-export function bookTabCounts(books, search = '') {
+export function bookTabCounts(books, search = '', { showWomen = false } = {}) {
   return Object.fromEntries(
-    BOOK_TABS.map((tab) => [tab.key, filterBooks(books, { audience: tab.key, search }).length]),
+    BOOK_TABS
+      .filter((tab) => tab.key !== 'women' || showWomen)
+      .map((tab) => [tab.key, filterBooks(books, { audience: tab.key, search, showWomen }).length]),
   )
 }

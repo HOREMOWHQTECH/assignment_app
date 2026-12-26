@@ -1,6 +1,8 @@
-// Pure book-library helpers. The library is the whole admin DB: every
-// Book document is listed/readable by every signed-in user, whatever its
-// audiences. Audiences only drive the tab filter.
+// Pure book-library helpers. The library is the whole admin DB with no
+// pagination limit, and audiences drive the tab filter — with one hard
+// rule: a man (and any user whose gender is not recorded female) never
+// sees a Women book, in the list, in counts, or by direct id. Admins and
+// female users see Women. No inverse rule is invented for other tabs.
 
 import { normalizeConferenceKey } from './kpi.js'
 
@@ -34,10 +36,42 @@ export function normalizeAudiences(audiences) {
   return normalized.size ? [...normalized] : ['general']
 }
 
+// True when the raw audience tags explicitly name Women. An explicit
+// all/everyone tag is a book for everybody (it still appears under the
+// Women tab for women), so it is not a Women-only book for this rule.
+export function isWomenBook(book) {
+  const list = Array.isArray(book?.audiences) ? book.audiences : book?.audiences ? [book.audiences] : []
+  let women = false
+  for (const value of list) {
+    const tokens = String(value || '').toLowerCase().split(/[^a-z]+/).filter(Boolean)
+    for (const token of tokens) {
+      if (token === 'all' || token === 'everyone' || token === 'any') return false
+      if (['women', 'woman', 'female', 'ladies', 'lady'].includes(token)) women = true
+    }
+  }
+  return women
+}
+
+export function canSeeWomen(user) {
+  return user?.role === 'admin' || user?.gender === 'female'
+}
+
+export function canUserSeeBook(user, book) {
+  return canSeeWomen(user) || !isWomenBook(book)
+}
+
+export function visibleBooksForUser(user, books) {
+  return (books || []).filter((book) => canUserSeeBook(user, book))
+}
+
+export function visibleBookTabs(user) {
+  return BOOK_TABS.filter((tab) => tab.key !== 'women' || canSeeWomen(user))
+}
+
 // Honest per-tab counts for the current search over the full DB set:
 // each count is exactly what selecting that tab would return.
-export function bookTabsWithCounts(books, search = '') {
-  return BOOK_TABS.map((tab) => ({
+export function bookTabsWithCounts(books, search = '', user = null) {
+  return visibleBookTabs(user).map((tab) => ({
     ...tab,
     count: filterBooks(books, { audience: tab.key, search }).length,
   }))

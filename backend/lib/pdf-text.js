@@ -32,22 +32,29 @@ function normalizeText(text) {
     .trim()
 }
 
-function layoutText(items) {
-  const lines = []
-  const sorted = (items || [])
+function normalizeItems(items) {
+  return (items || [])
     .filter((item) => (item?.str || '').trim() || item?.hasEOL)
     .map((item) => {
       const tr = item.transform || [1, 0, 0, 1, 0, 0]
+      const h = Math.abs(Number(item.height) || Number(tr[3]) || Number(tr[0]) || 10)
       return {
         str: sanitizeText(item.str).replace(/\u00a0/g, ' '),
         x: Number(tr[4]) || 0,
         y: Number(tr[5]) || 0,
-        h: Math.abs(Number(tr[3]) || Number(tr[0]) || 10),
+        // Real advance width in user-space units. Estimating it from
+        // character count merged/split words, which the audio reader
+        // then pronounced wrong.
+        w: Math.max(0, Number(item.width) || 0),
+        h,
         hasEOL: Boolean(item.hasEOL),
       }
     })
-    .sort((a, b) => (Math.abs(a.y - b.y) > 2 ? b.y - a.y : a.x - b.x))
+    .filter((item) => item.str.trim())
+}
 
+function renderColumn(sorted) {
+  const lines = []
   for (const item of sorted) {
     let line = lines.find((l) => Math.abs(l.y - item.y) <= Math.max(2, (l.h || 10) * 0.45))
     if (!line) {
@@ -58,7 +65,6 @@ function layoutText(items) {
     line.y = (line.y + item.y) / 2
     line.h = Math.max(line.h, item.h)
   }
-
   lines.sort((a, b) => b.y - a.y)
 
   const rendered = []
@@ -66,17 +72,15 @@ function layoutText(items) {
     const line = lines[i]
     line.parts.sort((a, b) => a.x - b.x)
     let text = ''
-    let lastX = null
-    let lastWidth = 0
+    let lastEnd = null
     for (const part of line.parts) {
       if (!part.str) continue
-      if (lastX !== null) {
-        const gap = part.x - (lastX + lastWidth)
-        if (gap > Math.max(2, line.h * 0.45)) text += ' '
+      if (lastEnd !== null && !/\s$/.test(text) && !/^\s/.test(part.str)) {
+        const gap = part.x - lastEnd
+        if (gap > Math.max(1.5, line.h * 0.18)) text += ' '
       }
       text += part.str
-      lastX = part.x
-      lastWidth = Math.max(part.str.length * (line.h * 0.45), line.h * 0.5)
+      lastEnd = part.x + (part.w || part.str.length * line.h * 0.45)
     }
     text = text.replace(/\s+/g, ' ').trim()
     if (!text) continue
@@ -102,9 +106,13 @@ function layoutText(items) {
     if (!out) { out = cur.text; continue }
     if (out.endsWith('\n\n')) { out += cur.text; continue }
     const prev = rendered.slice(0, i).reverse().find((r) => r.type === 'line')
-    const next = rendered.slice(i + 1).find((r) => r.type === 'line')
     const prevText = prev?.text || ''
-    const nextText = next?.text || cur.text
+    // A word hyphen-split across lines rejoins before any hard-break
+    // rule can leave "salva-\ntion" for the audio reader.
+    if (/[a-z]-$/.test(prevText) && /^[a-z]/.test(cur.text)) {
+      out = out.slice(0, -1) + cur.text
+      continue
+    }
     const hardBreak =
       /[.!?:]"?$/.test(prevText) && (cur.text.length < 70 || /^(chapter|part|section|\d+[\).\s]|[ivxlcdm]+[\).\s]|[-•*])/i.test(cur.text)) ||
       /^(chapter|part|section|\d+[\).\s]|[ivxlcdm]+[\).\s]|[-•*])/i.test(cur.text) ||
@@ -112,9 +120,44 @@ function layoutText(items) {
     if (hardBreak) out += '\n' + cur.text
     else if (prevText.endsWith('-')) out = out.slice(0, -1) + cur.text
     else out += ' ' + cur.text
-    void nextText
   }
-  return normalizeText(out)
+  return out
+}
+
+const byReadingOrder = (a, b) => (Math.abs(a.y - b.y) > 2 ? b.y - a.y : a.x - b.x)
+
+// Reading order for one page. Two-column pages read down the left
+// column, then down the right; sorting all lines by y across the page
+// interleaved the columns and made audio nonsense. A split is used
+// only when a clear vertical gutter exists (few items cross it, both
+// sides hold a real share of the page), so single-column pages and
+// full-width headings keep their natural order.
+export function layoutText(items) {
+  const rows = normalizeItems(items)
+  if (!rows.length) return ''
+  const minX = Math.min(...rows.map((r) => r.x))
+  const maxX = Math.max(...rows.map((r) => r.x + r.w))
+  const mid = (minX + maxX) / 2
+  const crossing = rows.filter((r) => r.x < mid - 12 && r.x + r.w > mid + 12)
+  const left = rows.filter((r) => r.x + r.w <= mid + 12)
+  const right = rows.filter((r) => r.x >= mid - 12 && !left.includes(r))
+  const twoColumn =
+    rows.length >= 12 &&
+    crossing.length <= Math.max(2, rows.length * 0.08) &&
+    left.length >= rows.length * 0.25 &&
+    right.length >= rows.length * 0.25
+  if (!twoColumn) return normalizeText(renderColumn([...rows].sort(byReadingOrder)))
+
+  const topY = Math.max(...left.map((r) => r.y), ...right.map((r) => r.y))
+  const head = crossing.filter((r) => r.y >= topY - 2)
+  const headSet = new Set(head)
+  const foot = crossing.filter((r) => !headSet.has(r))
+  const parts = []
+  if (head.length) parts.push(renderColumn([...head].sort(byReadingOrder)))
+  parts.push(renderColumn([...left].sort(byReadingOrder)))
+  parts.push(renderColumn([...right].sort(byReadingOrder)))
+  if (foot.length) parts.push(renderColumn([...foot].sort(byReadingOrder)))
+  return normalizeText(parts.filter(Boolean).join('\n\n'))
 }
 
 // Extract a single 1-based page from an already-open PDF document proxy.

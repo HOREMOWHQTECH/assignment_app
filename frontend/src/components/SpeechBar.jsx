@@ -4,7 +4,15 @@
  * above the reading surface without taking layout space.
  */
 export default function SpeechBar({ speech, active, onToggle, onStop, className = '', playDisabled = false, playDisabledMessage = 'No readable text on this page' }) {
-  if (!speech?.supported) return null
+  if (!speech?.supported) {
+    // Honest fallback instead of a missing control: this browser has no
+    // speech engine, so listening needs another browser on the device.
+    return (
+      <p className={`rounded-2xl border border-line bg-[#f8f5ef]/95 px-3 py-2 text-[11px] font-semibold text-[#1d2430] ${className}`} role="note">
+        Audio reading is not supported in this browser. Try Chrome, Edge, Firefox or Safari to listen.
+      </p>
+    )
+  }
 
   const btn =
     'inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current'
@@ -72,7 +80,7 @@ export default function SpeechBar({ speech, active, onToggle, onStop, className 
         </select>
       </label>
 
-      <label className="hidden items-center gap-1 text-[10px] font-bold uppercase tracking-wide opacity-60 md:flex">
+      <label className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide opacity-60">
         Voice
         <select
           className={selectCls}

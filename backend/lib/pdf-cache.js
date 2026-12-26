@@ -6,6 +6,10 @@ import { extractPageFromProxy } from './pdf-text.js'
 const MAX_PROXY_CACHE = 2
 const PROXY_TTL_MS = 5 * 60 * 1000
 const INDEX_BATCH_SIZE = 20
+// Bump when extraction order/cleaning changes: cached pages from an
+// older version are re-extracted instead of being read aloud in the
+// old (column-interleaved, word-merged) order forever.
+export const TEXT_VERSION = 2
 
 // Bounded L1 cache of open PDF document proxies so consecutive page turns
 // never re-download the PDF binary from GridFS while background indexing runs.
@@ -88,7 +92,7 @@ async function persistPages(PageModel, fkField, docId, extractedList) {
   const ops = extractedList.map((item) => ({
     updateOne: {
       filter: { [fkField]: docId, page: item.page },
-      update: { $set: { text: item.text } },
+      update: { $set: { text: item.text, textVersion: TEXT_VERSION } },
       upsert: true,
     },
   }))
@@ -125,7 +129,10 @@ export function scheduleBackgroundIndex({
         await DocModel.updateOne({ id: doc.id }, { $set: { pages: totalPages } })
       }
 
-      const existingRows = await PageModel.find({ [fkField]: doc.id }, { page: 1 }).lean()
+      const staleText = Number(doc.textVersion) !== TEXT_VERSION
+      const existingRows = staleText
+        ? []
+        : await PageModel.find({ [fkField]: doc.id, textVersion: TEXT_VERSION }, { page: 1 }).lean()
       const existingSet = new Set(existingRows.map((r) => r.page))
 
       const missing = []
@@ -146,7 +153,7 @@ export function scheduleBackgroundIndex({
 
       await DocModel.updateOne(
         { id: doc.id },
-        { $set: { pages: totalPages, indexed: true } },
+        { $set: { pages: totalPages, indexed: true, textVersion: TEXT_VERSION } },
       )
       if (onIndexed) {
         try { await onIndexed(doc) } catch { /* content cleaning is best-effort */ }
@@ -184,7 +191,7 @@ export async function getCachedPagesWindow({
   const start = Math.max(1, Number(requestedPage) || 1)
   const cacheKey = `${kind}:${doc.id}`
 
-  const isFullyIndexed = Boolean(doc.indexed || (kind === 'commentary' && doc.searchable && doc.pages > 0))
+  const isFullyIndexed = Number(doc.textVersion) === TEXT_VERSION && Boolean(doc.indexed || (kind === 'commentary' && doc.searchable && doc.pages > 0))
   const knownTotal = Number(doc.pages) || 0
 
   if (knownTotal > 0) {
@@ -192,6 +199,7 @@ export async function getCachedPagesWindow({
     const end = Math.min(knownTotal, clampedStart + safeCount - 1)
     const rows = await PageModel.find({
       [fkField]: doc.id,
+      textVersion: TEXT_VERSION,
       page: { $gte: clampedStart, $lte: end },
     })
       .sort({ page: 1 })
@@ -247,6 +255,7 @@ export async function getCachedPagesWindow({
         // Check DB once more in case another request just populated it
         const existingRows = await PageModel.find({
           [fkField]: doc.id,
+          textVersion: TEXT_VERSION,
           page: { $gte: clampedStart, $lte: end },
         })
           .sort({ page: 1 })

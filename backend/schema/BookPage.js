@@ -5,6 +5,7 @@ const bookPageSchema = new Schema(
     bookId: { type: String, required: true },
     page: { type: Number, required: true },
     text: { type: String, default: '' },
+    textVersion: { type: Number, default: 0 },
   },
   { timestamps: true },
 )

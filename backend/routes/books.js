@@ -9,16 +9,19 @@ import { getCachedPagesWindow, scheduleBackgroundIndex } from '../lib/pdf-cache.
 import { integer } from '../lib/validation.js'
 import { serializeBook } from '../lib/serialize.js'
 import { idempotent } from '../lib/idempotency.js'
-import { bookTabsWithCounts, booksSummary, filterBooks, nextBookProgress } from '../lib/books.js'
+import { bookTabsWithCounts, booksSummary, canUserSeeBook, filterBooks, nextBookProgress, visibleBooksForUser } from '../lib/books.js'
 
 export const booksRouter = Router()
 booksRouter.use(protect)
 
-// Every book in the admin DB is readable by every signed-in user —
-// audiences drive the tab filter only, never access.
-async function findBook(id) {
+// Every book in the admin DB is listed with no pagination limit and
+// audiences drive the tab filter — except Women: a man (or a user with
+// no recorded female gender) never sees a Women book, in the list, in
+// counts/summary, or by guessing its id. Hidden books answer 404, the
+// same as a book that does not exist.
+async function findBook(id, user) {
   const book = await Book.findOne({ id })
-  if (!book) throw notFound('Book not found')
+  if (!book || !canUserSeeBook(user, book)) throw notFound('Book not found')
   return book
 }
 
@@ -45,33 +48,41 @@ function highlightView(doc) {
 }
 
 // GET /books?search=<text>&audience=all|general|women|ministries|youth
-// ALL books in the admin DB, no audience eligibility and no limit.
-// Tab/search filter over that full set (General includes books with
-// missing/empty audiences). Summary counts every book. Tabs are always
-// All + General/Women/Ministers/Youth.
+// ALL books in the admin DB that this user may see, no limit (Women
+// books are removed server-side for men/unknown gender). Tab/search
+// filter over that set (General includes books with missing/empty
+// audiences). Summary/tabs count only the visible set, and the Women
+// tab is only returned to female users and admins.
 booksRouter.get(
   '/',
   asyncHandler(async (req, res) => {
-    const [allBooks, progressDocs] = await Promise.all([
+    const [dbBooks, progressDocs] = await Promise.all([
       Book.find().sort({ custom: 1, title: 1 }).lean(),
       BookProgress.find({ user: req.user.id, completed: true }).select('bookId completed').lean(),
     ])
+    const allBooks = visibleBooksForUser(req.user, dbBooks)
     const summary = booksSummary(allBooks, progressDocs)
     const search = String(req.query.search || req.query.q || '').trim().slice(0, 100)
     const books = filterBooks(allBooks, {
       audience: String(req.query.audience || 'all'),
       search,
     })
-    res.json({ books: books.map(serializeBook), summary, tabs: bookTabsWithCounts(allBooks, search) })
+    res.json({ books: books.map(serializeBook), summary, tabs: bookTabsWithCounts(allBooks, search, req.user) })
   }),
 )
 
 booksRouter.get(
   '/progress',
   asyncHandler(async (req, res) => {
-    const docs = await BookProgress.find({ user: req.user.id }).lean()
+    const [docs, dbBooks] = await Promise.all([
+      BookProgress.find({ user: req.user.id }).lean(),
+      Book.find().select('id audiences').lean(),
+    ])
+    const visibleIds = new Set(visibleBooksForUser(req.user, dbBooks).map((book) => book.id))
     const progress = {}
-    for (const doc of docs) progress[doc.bookId] = progressView(doc)
+    for (const doc of docs) {
+      if (visibleIds.has(doc.bookId)) progress[doc.bookId] = progressView(doc)
+    }
     res.json({ progress })
   }),
 )
@@ -79,7 +90,7 @@ booksRouter.get(
 booksRouter.get(
   '/:id/file',
   asyncHandler(async (req, res) => {
-    const book = await findBook(req.params.id)
+    const book = await findBook(req.params.id, req.user)
     if (!book.pdf || !book.fileId) throw notFound('This book has no uploaded PDF')
     const streamed = await streamPdf(book.fileId.toString(), req, res)
     if (!streamed) throw notFound('PDF file not found')
@@ -90,7 +101,7 @@ booksRouter.get(
 booksRouter.get(
   '/:id/pages',
   asyncHandler(async (req, res) => {
-    const book = await findBook(req.params.id)
+    const book = await findBook(req.params.id, req.user)
     if (!book.pdf || !book.fileId) throw notFound('This book has no uploaded PDF')
     const requested = Math.max(1, Number(req.query.page) || 1)
     const count = Math.min(20, Math.max(1, Number(req.query.count) || 1))
@@ -113,7 +124,7 @@ booksRouter.get(
 booksRouter.get(
   '/:id/content',
   asyncHandler(async (req, res) => {
-    const book = await findBook(req.params.id)
+    const book = await findBook(req.params.id, req.user)
     if (!book.content?.chapters?.length) throw notFound('Structured content has not been generated for this book yet')
     res.setHeader('Cache-Control', 'private, max-age=300')
     res.json({
@@ -190,7 +201,7 @@ function detectChapterHeadings(rows, bookTitle = '') {
 booksRouter.get(
   '/:id/chapters',
   asyncHandler(async (req, res) => {
-    const book = await findBook(req.params.id)
+    const book = await findBook(req.params.id, req.user)
     if (!book.pdf || !book.fileId) throw notFound('This book has no uploaded PDF')
 
     // Kick off (or join) the background indexer so chapter coverage keeps
@@ -236,7 +247,7 @@ booksRouter.get(
 booksRouter.get(
   '/:id/cover',
   asyncHandler(async (req, res) => {
-    const book = await findBook(req.params.id)
+    const book = await findBook(req.params.id, req.user)
     if (!book.coverFileId) throw notFound('This book has no cover image')
     const streamed = await streamImage(book.coverFileId.toString(), req, res)
     if (!streamed) throw notFound('Cover image not found')
@@ -246,7 +257,7 @@ booksRouter.get(
 booksRouter.get(
   '/:id/progress',
   asyncHandler(async (req, res) => {
-    await findBook(req.params.id)
+    await findBook(req.params.id, req.user)
     const doc = await findProgress(req, req.params.id)
     res.json(progressView(doc))
   }),
@@ -256,7 +267,7 @@ booksRouter.patch(
   '/:id/progress',
   idempotent('book-progress'),
   asyncHandler(async (req, res) => {
-    await findBook(req.params.id)
+    await findBook(req.params.id, req.user)
     const doc = await findProgress(req, req.params.id, true)
 
     const next = nextBookProgress(doc, {
@@ -281,7 +292,7 @@ booksRouter.post(
   '/:id/complete',
   idempotent('book-complete'),
   asyncHandler(async (req, res) => {
-    await findBook(req.params.id)
+    await findBook(req.params.id, req.user)
     const doc = await findProgress(req, req.params.id, true)
     const next = nextBookProgress(doc, {
       completed: req.body.completed === undefined ? true : Boolean(req.body.completed),
@@ -297,7 +308,7 @@ booksRouter.post(
 booksRouter.get(
   '/:id/highlights',
   asyncHandler(async (req, res) => {
-    await findBook(req.params.id)
+    await findBook(req.params.id, req.user)
     const doc = await findProgress(req, req.params.id)
     res.json({ highlights: highlightView(doc) })
   }),
@@ -306,7 +317,7 @@ booksRouter.get(
 booksRouter.post(
   '/:id/highlights',
   asyncHandler(async (req, res) => {
-    await findBook(req.params.id)
+    await findBook(req.params.id, req.user)
     const quote = String(req.body.quote || '').trim()
     if (quote.length <= 3) throw badRequest('quote must be longer than 3 characters')
 
@@ -325,7 +336,7 @@ booksRouter.post(
 booksRouter.delete(
   '/:id/highlights/:index',
   asyncHandler(async (req, res) => {
-    await findBook(req.params.id)
+    await findBook(req.params.id, req.user)
     const doc = await findProgress(req, req.params.id)
     const index = Number(req.params.index)
     if (!Number.isInteger(index) || index < 0 || index >= (doc?.highlights.length || 0)) {
@@ -340,7 +351,7 @@ booksRouter.delete(
 booksRouter.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    const book = await findBook(req.params.id)
+    const book = await findBook(req.params.id, req.user)
     res.json({ book: serializeBook(book) })
   }),
 )

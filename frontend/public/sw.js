@@ -27,6 +27,22 @@ self.addEventListener('message', (event) => {
   }
 })
 
+// Only cache a response that really is the asset asked for. The SPA
+// host answers a missing hashed asset (e.g. last deploy's PDF worker)
+// with 200 text/html index.html; caching that under the worker URL
+// poisoned the reader — every book downloaded to 100% and never
+// opened, and Retry kept hitting the same poisoned cache.
+function cacheableAsset(request, response) {
+  if (!response || !response.ok) return false
+  const type = (response.headers.get('content-type') || '').toLowerCase()
+  const path = new URL(request.url).pathname
+  if (type.includes('text/html')) return false
+  if (/\.(m?js)$/.test(path)) return type.includes('javascript') || type.includes('ecmascript')
+  if (path.endsWith('.wasm')) return type.includes('wasm') || type.includes('octet-stream')
+  if (path.endsWith('.css')) return type.includes('css')
+  return true
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'GET') return
@@ -36,16 +52,21 @@ self.addEventListener('fetch', (event) => {
   // Never cache API responses.
   if (url.pathname.startsWith('/api/')) return
 
-  // Hashed build assets: cache-first.
-  if (url.pathname.startsWith('/assets/')) {
+  // Hashed build assets + PDF.js data files: cache-first, but only in
+  // THIS build's cache. Matching across every cache ever created let a
+  // stale worker/main pair from an older deploy answer a new build.
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/pdfjs/')) {
     event.respondWith(
-      caches.match(request).then((cached) => cached || fetch(request).then((res) => {
-        if (res.ok) {
-          const copy = res.clone()
-          caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {})
+      caches.open(CACHE).then(async (cache) => {
+        const cached = await cache.match(request)
+        if (cached && cacheableAsset(request, cached)) return cached
+        if (cached) await cache.delete(request)
+        const response = await fetch(request)
+        if (cacheableAsset(request, response)) {
+          cache.put(request, response.clone()).catch(() => {})
         }
-        return res
-      })),
+        return response
+      }),
     )
     return
   }

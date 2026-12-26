@@ -5,6 +5,7 @@ const commentaryPageSchema = new Schema(
     commentaryId: { type: String, required: true },
     page: { type: Number, required: true },
     text: { type: String, required: true },
+    textVersion: { type: Number, default: 0 },
   },
   { timestamps: true },
 )

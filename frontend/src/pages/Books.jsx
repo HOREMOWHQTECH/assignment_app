@@ -28,9 +28,11 @@ export default function Books() {
   }, [search])
 
   const library = useBooksLibrary()
+  const { user } = useAuth()
+  const showWomen = user?.role === 'admin' || user?.gender === 'female'
   const allBooks = library.data?.books || []
-  const books = filterBooks(allBooks, { audience, search: debouncedSearch })
-  const counts = bookTabCounts(allBooks, debouncedSearch)
+  const books = filterBooks(allBooks, { audience, search: debouncedSearch, showWomen })
+  const counts = bookTabCounts(allBooks, debouncedSearch, { showWomen })
   const summary = library.data?.summary || null
   const { progress, markCompleted, loading: progressLoading } = useBookProgress()
   const covers = useBookCovers(books)
@@ -39,7 +41,7 @@ export default function Books() {
   // books, so Done/unmark moves them immediately (the fetched
   // summary is only the pre-progress fallback). This is the whole
   // library — not the 2027 required list below.
-  const live = librarySummary(allBooks, progress)
+  const live = librarySummary(filterBooks(allBooks, { showWomen }), progress)
   const total = allBooks.length ? live.total : summary?.total ?? 0
   const completed =
     progressLoading && summary ? summary.completed : live.completed
@@ -47,8 +49,6 @@ export default function Books() {
   // gender-filtered) + the cannot-read audio note that used to sit
   // on the dashboard.
   const { data: report, isLoading: reportLoading } = useReportSummary()
-  const { user } = useAuth()
-  const showWomen = user?.role === 'admin' || user?.gender === 'female'
   const tabs = BOOK_TABS.filter((tab) => tab.key !== 'women' || showWomen)
   const kpiRows = componentKpiRows(report?.conferences, 'books')
   const audioNote = report?.assignment2027?.audio?.note

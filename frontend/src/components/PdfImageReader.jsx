@@ -1,15 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import * as pdfjsLib from 'pdfjs-dist'
-import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { api, apiPdf, errorMessage, getToken } from '../api/client.js'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+// Legacy build + matching legacy worker: the modern build needs newer
+// browser APIs than older Safari/Firefox ESR/mobile browsers have, and
+// a library/worker version mismatch stops every book opening. Both
+// files come from the same installed pdfjs-dist, always in step.
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.min.mjs'
+import workerSrc from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import { api, apiPdf, getToken } from '../api/client.js'
+import { classifyPdfError, renderScale, withDeadline } from '../lib/pdfOpen.js'
+import { cleanSpeechText, orderTextItems } from '../lib/speechText.js'
 import { useSpeechReader } from '../hooks/useSpeechReader.js'
 import SpeechBar from './SpeechBar.jsx'
 import Icon from './Icon.jsx'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc
 
-const MAX_RENDER_WIDTH = 2400
+// Runtime data files PDF.js 6 fetches while parsing/rendering: CMaps,
+// standard-font data, WASM decoders for scanned (JPEG2000/JBIG2) pages
+// and ICC profiles. Copied into dist/pdfjs/ by vite.config.js from the
+// same pdfjs-dist version; without them books download to 100% and
+// then render blank or fail to open.
+const ASSET_BASE = `${import.meta.env.BASE_URL || '/'}pdfjs/`.replace(/\/{2,}/g, '/')
+const PDFJS_OPTIONS = {
+  cMapUrl: `${ASSET_BASE}cmaps/`,
+  cMapPacked: true,
+  standardFontDataUrl: `${ASSET_BASE}standard_fonts/`,
+  wasmUrl: `${ASSET_BASE}wasm/`,
+  iccUrl: `${ASSET_BASE}iccs/`,
+  useSystemFonts: true,
+  stopAtErrors: false,
+  canvasMaxAreaInBytes: 12_000_000,
+}
 
 // In-memory only cache of whole-file downloads (never persisted: these are
 // protected PDFs). Reopening or retrying a book in the same session reuses
@@ -19,6 +40,24 @@ function cacheBuffer(endpoint, buffer) {
   bufferCache.delete(endpoint)
   bufferCache.set(endpoint, buffer)
   while (bufferCache.size > 3) bufferCache.delete(bufferCache.keys().next().value)
+}
+
+// Bytes are cached only AFTER a successful open (see load effect): a
+// truncated/corrupt download cached before parsing made every Retry
+// fail identically until a full page reload.
+function evictBuffer(endpoint) {
+  bufferCache.delete(endpoint)
+}
+
+// Drop service-worker asset caches. A poisoned cache (SPA index.html
+// stored under the PDF worker URL) survives ordinary retries; purging
+// forces the real worker/assets to be fetched afresh.
+async function purgeAssetCaches() {
+  try {
+    if (typeof caches === 'undefined') return
+    const keys = await caches.keys()
+    await Promise.all(keys.map((key) => caches.delete(key)))
+  } catch { /* cache purge is best-effort */ }
 }
 
 function clamp(n, min, max) {
@@ -62,6 +101,9 @@ export default function PdfImageReader({
   const [imageUrl, setImageUrl] = useState(null)
   const [rendering, setRendering] = useState(false)
   const [downloadProgress, setDownloadProgress] = useState(0)
+  const [phase, setPhase] = useState('downloading') // downloading | opening
+  const [errorKind, setErrorKind] = useState('')
+  const purgedForRef = useRef('')
   const [loadAttempt, setLoadAttempt] = useState(0)
   // Non-blocking problems (stalled download, a page that failed to render,
   // a failed reload) show as a banner above the page — they must never
@@ -116,6 +158,7 @@ export default function PdfImageReader({
     setBannerError('')
     setStalled(false)
     setDownloadProgress(0)
+    setPhase('downloading')
     let lastProgressAt = Date.now()
     let lastFraction = -1
     const noteProgress = (fraction) => {
@@ -147,57 +190,92 @@ export default function PdfImageReader({
       }
     }, 5_000)
 
+    // Open = parse + first page ready, under a deadline. Downloading to
+    // 100% is not opening: a dead worker, a broken range stream or a
+    // corrupt file must fall back or fail visibly, never sit at 100%.
+    const openDocument = async (loadingTask) => {
+      const doc = await withDeadline(loadingTask.promise, 60_000, 'Opening this book')
+      lastProgressAt = Date.now()
+      if (active) { setPhase('opening'); setDownloadProgress(1) }
+      try {
+        const startPage = clamp(Number(pageRef.current) || Number(initialPageRef.current) || 1, 1, doc.numPages)
+        const firstPage = await withDeadline(doc.getPage(startPage), 30_000, 'Opening this book')
+        return { doc, startPage, firstPage }
+      } catch (error) {
+        try { doc.destroy() } catch { /* already gone */ }
+        throw error
+      }
+    }
+
+    const tryRange = async () => {
+      const token = getToken()
+      const loadingTask = pdfjsLib.getDocument({
+        ...PDFJS_OPTIONS,
+        url: `${API_BASE_URL}${fileEndpoint}`,
+        httpHeaders: token ? { Authorization: `Bearer ${token}` } : undefined,
+        withCredentials: false,
+        disableAutoFetch: true,
+        rangeChunkSize: 512 * 1024,
+      })
+      loadingTask.onProgress = ({ loaded, total }) => {
+        noteProgress(total > 0 ? Math.min(0.99, loaded / total) : undefined)
+      }
+      try {
+        // Bound the range attempt: if the first chunk doesn't arrive
+        // promptly (cold backend, range/CORS hiccup), destroy it and
+        // fall through to the whole-file download below.
+        return await withDeadline(openDocument(loadingTask), 45_000, 'Opening this book')
+      } catch (error) {
+        try { loadingTask.destroy() } catch { /* already gone */ }
+        throw error
+      }
+    }
+
+    const tryFullDownload = async () => {
+      lastProgressAt = Date.now()
+      const buffer = await apiPdf(fileEndpoint, {
+        signal: controller.signal,
+        onProgress: (fraction) => noteProgress(fraction),
+      })
+      const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer)
+      if (active) setPhase('opening')
+      const opened = await openDocument(pdfjsLib.getDocument({ ...PDFJS_OPTIONS, data: bytes.slice() }))
+      // Cache only now that these exact bytes have opened successfully.
+      cacheBuffer(fileEndpoint, bytes)
+      return opened
+    }
+
     ;(async () => {
       try {
-        let doc = null
+        let opened = null
         const cached = bufferCache.get(fileEndpoint)
         if (cached) {
           noteProgress(1)
-          doc = await pdfjsLib.getDocument({ data: cached.slice() }).promise
-        } else {
-          // Industry-standard loading (as in Mozilla's viewer / Acrobat web):
-          // stream the PDF by byte ranges and render the first page as soon
-          // as its bytes arrive instead of downloading the whole file first.
-          // Falls back to a full in-memory download if range loading fails.
+          if (active) setPhase('opening')
           try {
-            const token = getToken()
-            const loadingTask = pdfjsLib.getDocument({
-              url: `${API_BASE_URL}${fileEndpoint}`,
-              httpHeaders: token ? { Authorization: `Bearer ${token}` } : undefined,
-              disableAutoFetch: true,
-              rangeChunkSize: 1024 * 1024,
-            })
-            loadingTask.onProgress = ({ loaded, total }) => {
-              noteProgress(total > 0 ? Math.min(1, loaded / total) : undefined)
-            }
-            // Bound the range attempt: if the first chunk doesn't arrive
-            // promptly (cold backend, range/CORS hiccup), destroy it and
-            // fall through to the whole-file download below.
-            let rangeTimer = null
-            const rangeTimeout = new Promise((_, reject) => {
-              rangeTimer = setTimeout(() => reject(new Error('range timeout')), 45_000)
-            })
-            try {
-              doc = await Promise.race([loadingTask.promise, rangeTimeout])
-            } catch (rangeErr) {
-              try { loadingTask.destroy() } catch { /* already gone */ }
-              throw rangeErr
-            } finally {
-              clearTimeout(rangeTimer)
-            }
-            noteProgress(1)
-          } catch (rangeError) {
-            if (!active) throw rangeError
-            lastProgressAt = Date.now()
-            const buffer = await apiPdf(fileEndpoint, {
-              signal: controller.signal,
-              onProgress: (fraction) => noteProgress(fraction),
-            })
-            const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer)
-            cacheBuffer(fileEndpoint, bytes)
-            doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise
+            opened = await openDocument(pdfjsLib.getDocument({ ...PDFJS_OPTIONS, data: cached.slice() }))
+          } catch {
+            // Cached bytes no longer open (file replaced/corrupt):
+            // evict and fetch afresh instead of failing every retry.
+            evictBuffer(fileEndpoint)
+            opened = null
           }
         }
+        if (!opened) {
+          try {
+            opened = await tryRange()
+          } catch (rangeError) {
+            if (!active) throw rangeError
+            const classified = classifyPdfError(rangeError)
+            // Auth/password/not-found will fail identically as a full
+            // download; everything else (range, worker, corrupt,
+            // timeout, network) gets the whole-file attempt.
+            if (classified.kind === 'auth' || classified.kind === 'password') throw rangeError
+            if (classified.fallback === 'purge-cache') await purgeAssetCaches()
+            opened = await tryFullDownload()
+          }
+        }
+        const { doc, startPage, firstPage } = opened
         if (!active) {
           doc.destroy()
           return
@@ -210,25 +288,33 @@ export default function PdfImageReader({
         clearInterval(watchdog)
         setStalled(false)
         setBannerError('')
+        setErrorKind('')
         setTotalPages(doc.numPages)
-        // Resume where the reader is (retry) or the saved page (first open).
-        const start = clamp(Number(pageRef.current) || Number(initialPageRef.current) || 1, 1, doc.numPages)
-        const firstPage = await doc.getPage(start)
-        if (!active) return
         const viewport = firstPage.getViewport({ scale: 1 })
         setPageSize({ width: viewport.width, height: viewport.height })
-        setPage(start)
+        setPage(startPage)
         setStatus('ready')
         setDocVersion((v) => v + 1)
       } catch (err) {
         if (!active || err?.name === 'AbortError') return
+        const classified = classifyPdfError(err)
         setStalled(false)
+        // One automatic recovery for a poisoned reader-asset cache:
+        // purge and retry once per book instead of asking the reader
+        // to know about service workers.
+        if (classified.fallback === 'purge-cache' && purgedForRef.current !== fileEndpoint && !docRef.current) {
+          purgedForRef.current = fileEndpoint
+          await purgeAssetCaches()
+          evictBuffer(fileEndpoint)
+          if (active) setLoadAttempt((n) => n + 1)
+          return
+        }
         if (docRef.current) {
-          // Reload failed but the open book still works: banner, not a wall.
           setBannerError('Could not reload this book. You can keep reading, or try again.')
           setStatus('ready')
         } else {
-          setError(errorMessage(err))
+          setError(classified.message)
+          setErrorKind(classified.kind)
           setStatus('error')
         }
       }
@@ -277,24 +363,59 @@ export default function PdfImageReader({
             : { width: base.width, height: base.height }
         ))
 
-        const dpr = Math.min(window.devicePixelRatio || 1, 2)
-        const pixelScale = Math.min(effectiveScale * dpr, MAX_RENDER_WIDTH / base.width)
-        const viewport = pdfPage.getViewport({ scale: pixelScale })
+        const renderAt = async (scale) => {
+          const viewport = pdfPage.getViewport({ scale })
+          const canvas = document.createElement('canvas')
+          canvas.width = Math.max(1, Math.floor(viewport.width))
+          canvas.height = Math.max(1, Math.floor(viewport.height))
+          const context = canvas.getContext('2d', { alpha: false })
+          if (!context) throw new Error('Canvas is not available in this browser.')
+          context.fillStyle = '#ffffff'
+          context.fillRect(0, 0, canvas.width, canvas.height)
+          const task = pdfPage.render({ canvasContext: context, viewport })
+          renderTaskRef.current = task
+          await task.promise
+          return canvas
+        }
+        const canvasToBlob = (canvas) => new Promise((resolve) => {
+          if (typeof canvas.toBlob === 'function') canvas.toBlob(resolve, 'image/png')
+          else resolve(null)
+        })
 
-        const canvas = document.createElement('canvas')
-        canvas.width = Math.floor(viewport.width)
-        canvas.height = Math.floor(viewport.height)
-        const context = canvas.getContext('2d', { alpha: false })
-        context.fillStyle = '#ffffff'
-        context.fillRect(0, 0, canvas.width, canvas.height)
-
-        const task = pdfPage.render({ canvasContext: context, viewport })
-        renderTaskRef.current = task
-        await task.promise
+        // Width AND area caps: mobile Safari silently returns a null
+        // blob for oversized canvases, which used to leave the reader
+        // on "Rendering page..." forever with no error and no retry.
+        let pixelScale = renderScale({
+          pageWidth: base.width,
+          pageHeight: base.height,
+          scale: effectiveScale,
+          dpr: window.devicePixelRatio || 1,
+        })
+        let canvas = await renderAt(pixelScale)
         if (!active) return
-
-        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
-        if (!active || !blob) return
+        let blob = await canvasToBlob(canvas)
+        if (!blob) {
+          pixelScale *= 0.6
+          canvas = await renderAt(pixelScale)
+          if (!active) return
+          blob = await canvasToBlob(canvas)
+        }
+        if (!active) return
+        if (!blob) {
+          // Last resort for browsers without a working toBlob.
+          const dataUrl = canvas.toDataURL('image/png')
+          if (dataUrl && dataUrl.length > 32) {
+            setImageUrl(dataUrl)
+            imageUrlRef.current = null
+            const notifyKey = `${fileEndpoint}:${page}`
+            if (notifiedRef.current !== notifyKey) {
+              notifiedRef.current = notifyKey
+              onPageChangeRef.current?.(page, doc.numPages)
+            }
+            return
+          }
+          throw new Error('This page could not be shown on this browser.')
+        }
 
         if (imageUrlRef.current) URL.revokeObjectURL(imageUrlRef.current)
         const url = URL.createObjectURL(blob)
@@ -331,18 +452,52 @@ export default function PdfImageReader({
     setPage((current) => clamp(Number(next) || current, 1, totalPages || current))
   }, [totalPages])
 
+  const queryClient = useQueryClient()
   const speechQuery = useQuery({
     queryKey: ['pdf-reader-speech-page', speechEndpoint, page],
-    queryFn: ({ signal }) => api(`${speechEndpoint}?page=${page}&count=1`, { signal }),
+    queryFn: ({ signal }) => api(`${speechEndpoint}?page=${page}&count=2`, { signal }),
     enabled: Boolean(speechEndpoint),
     staleTime: 30 * 60_000,
     gcTime: 60 * 60_000,
   })
   const speechPage = speechQuery.data?.pages?.find((item) => Number(item.page) === page)
     || (Number(speechQuery.data?.page) === page ? speechQuery.data : null)
-  const speechText = String(speechPage?.text || '').replace(/\s+/g, ' ').trim()
+  const backendSpeechText = cleanSpeechText(speechPage?.text || '', { title, page })
   const speechTotalPages = totalPages || Number(speechQuery.data?.totalPages) || 0
+
+  // Fallback: extract this page's text layer locally when the backend
+  // text is missing/empty/failed, ordered column-aware. Scanned pages
+  // with no text layer stay honestly empty (no invented words).
+  const [localSpeech, setLocalSpeech] = useState({ page: 0, text: '' })
+  useEffect(() => {
+    if (status !== 'ready' || backendSpeechText || speechQuery.isLoading) return undefined
+    const doc = docRef.current
+    if (!doc) return undefined
+    let active = true
+    doc.getPage(page)
+      .then((pdfPage) => pdfPage.getTextContent())
+      .then((content) => {
+        if (!active) return
+        setLocalSpeech({ page, text: cleanSpeechText(orderTextItems(content.items || []), { title, page }) })
+      })
+      .catch(() => { if (active) setLocalSpeech({ page, text: '' }) })
+    return () => { active = false }
+  }, [backendSpeechText, page, speechQuery.isLoading, status, title])
+  const speechText = backendSpeechText || (localSpeech.page === page ? localSpeech.text : '')
+  const speechTextReady = Boolean(speechText) || (!speechQuery.isLoading && localSpeech.page === page)
+
+  // Prefetch the next page's text while this one is being read so
+  // auto-advance does not stall on a network round trip.
   const [speechActive, setSpeechActive] = useState(false)
+  useEffect(() => {
+    if (!speechActive || !speechEndpoint || !speechTotalPages || page >= speechTotalPages) return
+    queryClient.prefetchQuery({
+      queryKey: ['pdf-reader-speech-page', speechEndpoint, page + 1],
+      queryFn: ({ signal }) => api(`${speechEndpoint}?page=${page + 1}&count=2`, { signal }),
+      staleTime: 30 * 60_000,
+    }).catch(() => {})
+  }, [page, queryClient, speechActive, speechEndpoint, speechTotalPages])
+
   const advanceSpeechPage = useCallback(() => {
     setPage((current) => clamp(current + 1, 1, speechTotalPages || current))
   }, [speechTotalPages])
@@ -354,24 +509,35 @@ export default function PdfImageReader({
     },
   })
 
+  // Auto-advance only: the first page is started synchronously inside
+  // the tap handler below (iOS gesture rule), later pages start here
+  // once their text is ready.
   useEffect(() => {
-    if (!speechActive || speech.paused || !speechQuery.data) return
+    if (!speechActive || speech.paused || page === spokenPageRef.current) return
+    if (!speechTextReady) return
     if (!speechText) {
+      spokenPageRef.current = page
       if (page < speechTotalPages) advanceSpeechPage()
       else setSpeechActive(false)
       return
     }
-    if (speechText === lastSpeechTextRef.current && page === spokenPageRef.current) return
     lastSpeechTextRef.current = speechText
     spokenPageRef.current = page
     speech.play(speechText)
-  }, [advanceSpeechPage, page, speech, speech.paused, speechActive, speechQuery.data, speechText, speechTotalPages])
+    // speech object identity changes per render; its callbacks are stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [advanceSpeechPage, page, speech.paused, speech.play, speechActive, speechText, speechTextReady, speechTotalPages])
 
   const onSpeechToggle = () => {
     if (!speechActive) {
       if (!speechText || status !== 'ready') return
-      lastSpeechTextRef.current = ''
+      // Start inside this tap: iOS Safari only allows speechSynthesis
+      // begun in a user gesture. The old flow set state and played
+      // from an effect, so iPhone/iPad stayed silent.
+      lastSpeechTextRef.current = speechText
+      spokenPageRef.current = page
       setSpeechActive(true)
+      speech.play(speechText)
       return
     }
     if (speech.paused) {
@@ -382,7 +548,7 @@ export default function PdfImageReader({
       speech.pause()
       return
     }
-    lastSpeechTextRef.current = ''
+    lastSpeechTextRef.current = speechText
     spokenPageRef.current = page
     speech.play(speechText)
   }
@@ -391,6 +557,7 @@ export default function PdfImageReader({
     speech.stop()
     setSpeechActive(false)
     lastSpeechTextRef.current = ''
+    spokenPageRef.current = null
   }
 
   useEffect(() => () => speech.stop(), [speech.stop])
@@ -483,6 +650,15 @@ export default function PdfImageReader({
     zoomBy(e.deltaY < 0 ? 0.2 : -0.2)
   }
 
+  // Manual retry always starts clean: drop cached bytes and any
+  // poisoned service-worker asset cache before reloading the book.
+  const onRetry = async () => {
+    evictBuffer(fileEndpoint)
+    purgedForRef.current = ''
+    await purgeAssetCaches()
+    setLoadAttempt((n) => n + 1)
+  }
+
   const displayWidth = pageSize ? Math.round(pageSize.width * effectiveScale) : undefined
 
   return (
@@ -510,7 +686,7 @@ export default function PdfImageReader({
           <span>
             {bannerError || `The download stalled${downloadProgress > 0 && downloadProgress < 1 ? ` at ${Math.round(downloadProgress * 100)}%` : ''}. Check your connection — it is still trying.`}
           </span>
-          <button className="btn pri sm reader-banner-retry" type="button" onClick={() => setLoadAttempt((n) => n + 1)}>
+          <button className="btn pri sm reader-banner-retry" type="button" onClick={onRetry}>
             Try again
           </button>
           {bannerError && (
@@ -545,9 +721,11 @@ export default function PdfImageReader({
               <i style={{ width: `${Math.max(4, Math.round(downloadProgress * 100))}%` }} />
             </span>
             <span className="reader-opening-pct">
-              {downloadProgress > 0
-                ? `Downloading ${Math.round(downloadProgress * 100)}%`
-                : 'Downloading…'}
+              {phase === 'opening' || downloadProgress >= 1
+                ? 'Downloaded. Opening your book…'
+                : downloadProgress > 0
+                  ? `Downloading ${Math.round(downloadProgress * 100)}%`
+                  : 'Downloading…'}
             </span>
           </div>
         )}
@@ -555,8 +733,8 @@ export default function PdfImageReader({
           <div className="reader-opening">
             <span className="reader-opening-icon"><Icon name="book" /></span>
             <strong>Could not open this book</strong>
-            <p className="form-error" role="alert">{error || 'Could not open this document.'}</p>
-            <button className="btn pri sm" type="button" onClick={() => setLoadAttempt((n) => n + 1)}>Try again</button>
+            <p className="form-error" role="alert" data-error-kind={errorKind || undefined}>{error || 'Could not open this document.'}</p>
+            <button className="btn pri sm" type="button" onClick={onRetry}>Try again</button>
           </div>
         )}
         {status === 'ready' && !imageUrl && (

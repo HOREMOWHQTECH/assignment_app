@@ -12,6 +12,9 @@ const commentarySchema = new Schema(
     pages: { type: Number, default: 0 },
     searchable: { type: Boolean, default: false },
     indexed: { type: Boolean, default: false },
+    // Extraction version of cached page text (lib/pdf-cache.js). A
+    // mismatch re-extracts instead of serving old-order text to audio.
+    textVersion: { type: Number, default: 0 },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true },

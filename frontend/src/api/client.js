@@ -3,6 +3,7 @@
 // timeout. Caller headers can never override Authorization/Content-Type.
 
 import { enqueue, isQueueable, pendingFor, removeQueued } from '../lib/offlineQueue.js'
+import { pdfBytesProblem } from '../lib/pdfOpen.js'
 
 const TOKEN_KEY = 'horemow-token'
 const DEFAULT_TIMEOUT_MS = 30_000
@@ -88,7 +89,11 @@ function safeMessage(data, fallback) {
 
 function withTimeout(signal, timeoutMs) {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs)
+  const timer = setTimeout(() => {
+    const error = new Error('The request timed out. Check your connection and try again.')
+    error.name = 'TimeoutError'
+    controller.abort(error)
+  }, timeoutMs)
   if (signal) {
     if (signal.aborted) controller.abort(signal.reason)
     else signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true })
@@ -164,7 +169,7 @@ async function request(path, { method = 'GET', body, formData, signal, headers =
       })
       return { queued: true, idempotencyKey }
     }
-    if (error?.name === 'AbortError' && !signal?.aborted) {
+    if (error?.name === 'TimeoutError' && !signal?.aborted) {
       throw new ApiError('The request timed out. Check your connection and try again.', 0)
     }
     throw error
@@ -194,9 +199,18 @@ export async function apiBlob(path, { signal } = {}) {
   return response.blob()
 }
 
-// Protected PDFs are read in memory and validated before they reach the viewer.
+// Protected PDFs are read in memory and validated before they reach the
+// viewer. Progress is capped below 100% until the bytes are complete
+// and validated, so the reader never sits at "Downloading 100%" while
+// a truncated/corrupt file is still being judged. A stalled body read
+// times out instead of hanging forever (the fetch timeout only covers
+// receiving headers).
 export async function apiPdf(path, { signal, onProgress } = {}) {
   const response = await request(path, { signal, blob: true, timeoutMs: 180_000 })
+  const contentType = (response.headers.get('content-type') || '').toLowerCase()
+  if (contentType.includes('text/html') || contentType.includes('application/json')) {
+    throw new ApiError('The server did not send the book file. Please try again.', response.status)
+  }
 
   let buffer
   if (response.body?.getReader) {
@@ -204,14 +218,35 @@ export async function apiPdf(path, { signal, onProgress } = {}) {
     const reader = response.body.getReader()
     const chunks = []
     let received = 0
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      chunks.push(value)
-      received += value.byteLength
-      if (total > 0) onProgress?.(Math.min(1, received / total))
+    try {
+      for (;;) {
+        let stallTimer = null
+        const stall = new Promise((_, reject) => {
+          stallTimer = setTimeout(() => {
+            const error = new Error('The download stalled. Check your connection and try again.')
+            error.name = 'TimeoutError'
+            reject(error)
+          }, 30_000)
+        })
+        let result
+        try {
+          result = await Promise.race([reader.read(), stall])
+        } finally {
+          clearTimeout(stallTimer)
+        }
+        const { done, value } = result
+        if (done) break
+        chunks.push(value)
+        received += value.byteLength
+        if (total > 0) onProgress?.(Math.min(0.99, received / total))
+      }
+    } catch (error) {
+      try { await reader.cancel() } catch { /* already closed */ }
+      throw error
     }
-    onProgress?.(1)
+    if (total > 0 && received < total) {
+      throw new ApiError('The downloaded book file was incomplete. Tap Try again to download it afresh.', response.status)
+    }
     buffer = new Uint8Array(received)
     let offset = 0
     for (const chunk of chunks) {
@@ -223,13 +258,13 @@ export async function apiPdf(path, { signal, onProgress } = {}) {
     buffer = await response.arrayBuffer()
   }
 
-  if (buffer.byteLength < 5) {
-    throw new ApiError('The uploaded PDF is empty.', response.status)
+  const problem = pdfBytesProblem(new Uint8Array(buffer))
+  if (problem === 'empty') throw new ApiError('The uploaded PDF is empty.', response.status)
+  if (problem === 'not-pdf') throw new ApiError('The uploaded file is not a valid PDF.', response.status)
+  if (problem === 'truncated') {
+    throw new ApiError('The downloaded book file was incomplete. Tap Try again to download it afresh.', response.status)
   }
-  const header = new TextDecoder().decode(new Uint8Array(buffer, 0, 5))
-  if (header !== '%PDF-') {
-    throw new ApiError('The uploaded file is not a valid PDF.', response.status)
-  }
+  onProgress?.(1)
   return buffer
 }
 

@@ -38,24 +38,24 @@ test('audience normalization: casing, plural, labels, comma lists, all', () => {
 })
 
 test('filterBooks: each tab filters over the full set', () => {
-  assert.equal(filterBooks(BOOKS, { audience: 'all' }).length, BOOKS.length)
-  assert.deepEqual(filterBooks(BOOKS, { audience: 'general' }).map((b) => b.id), ['a', 'e', 'f', 'h', 'i'])
-  assert.deepEqual(filterBooks(BOOKS, { audience: 'women' }).map((b) => b.id), ['b', 'g', 'i'])
-  assert.deepEqual(filterBooks(BOOKS, { audience: 'ministries' }).map((b) => b.id), ['c', 'g', 'i'])
-  assert.deepEqual(filterBooks(BOOKS, { audience: 'youth' }).map((b) => b.id), ['d', 'h', 'i'])
-  assert.deepEqual(filterBooks(BOOKS, { audience: 'Ministers' }).map((b) => b.id), ['c', 'g', 'i'])
+  assert.equal(filterBooks(BOOKS, { audience: 'all', showWomen: true }).length, BOOKS.length)
+  assert.deepEqual(filterBooks(BOOKS, { audience: 'general', showWomen: true }).map((b) => b.id), ['a', 'e', 'f', 'h', 'i'])
+  assert.deepEqual(filterBooks(BOOKS, { audience: 'women', showWomen: true }).map((b) => b.id), ['b', 'g', 'i'])
+  assert.deepEqual(filterBooks(BOOKS, { audience: 'ministries', showWomen: true }).map((b) => b.id), ['c', 'g', 'i'])
+  assert.deepEqual(filterBooks(BOOKS, { audience: 'youth', showWomen: true }).map((b) => b.id), ['d', 'h', 'i'])
+  assert.deepEqual(filterBooks(BOOKS, { audience: 'Ministers', showWomen: true }).map((b) => b.id), ['c', 'g', 'i'])
   assert.deepEqual(filterBooks(BOOKS, { audience: 'nope' }), [])
 })
 
 test('filterBooks: search combines with the tab', () => {
-  assert.deepEqual(filterBooks(BOOKS, { audience: 'women', search: 'alias' }).map((b) => b.id), ['g'])
+  assert.deepEqual(filterBooks(BOOKS, { audience: 'women', search: 'alias', showWomen: true }).map((b) => b.id), ['g'])
   assert.deepEqual(filterBooks(BOOKS, { audience: 'youth', search: 'BETH' }), [])
-  assert.deepEqual(filterBooks(BOOKS, { search: 'book' }).length, 8)
+  assert.deepEqual(filterBooks(BOOKS, { search: 'book', showWomen: true }).length, 8)
 })
 
 test('bookTabCounts match what each tab shows, search included', () => {
-  assert.deepEqual(bookTabCounts(BOOKS), { all: 9, general: 5, women: 3, ministries: 3, youth: 3 })
-  assert.deepEqual(bookTabCounts(BOOKS, 'alias'), { all: 1, general: 0, women: 1, ministries: 1, youth: 0 })
+  assert.deepEqual(bookTabCounts(BOOKS, '', { showWomen: true }), { all: 9, general: 5, women: 3, ministries: 3, youth: 3 })
+  assert.deepEqual(bookTabCounts(BOOKS, 'alias', { showWomen: true }), { all: 1, general: 0, women: 1, ministries: 1, youth: 0 })
 })
 
 test('librarySummary: live Done/unmark over all books, distinct ids', () => {
@@ -86,12 +86,12 @@ test('completed/100% books still list, filter and count', () => {
     d: { percent: 40, completed: false },
   }
   // Listing/filtering takes no progress: completed books stay put.
-  assert.deepEqual(filterBooks(BOOKS, { audience: 'all' }).map((b) => b.id),
+  assert.deepEqual(filterBooks(BOOKS, { audience: 'all', showWomen: true }).map((b) => b.id),
     ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'])
-  assert.deepEqual(filterBooks(BOOKS, { audience: 'general' }).map((b) => b.id),
+  assert.deepEqual(filterBooks(BOOKS, { audience: 'general', showWomen: true }).map((b) => b.id),
     ['a', 'e', 'f', 'h', 'i'])
   assert.deepEqual(filterBooks(BOOKS, { search: 'general book' }).map((b) => b.id), ['a'])
-  assert.deepEqual(bookTabCounts(BOOKS), { all: 9, general: 5, women: 3, ministries: 3, youth: 3 })
+  assert.deepEqual(bookTabCounts(BOOKS, '', { showWomen: true }), { all: 9, general: 5, women: 3, ministries: 3, youth: 3 })
   // Counts: all three completion shapes count as completed.
   assert.equal(isBookCompleted(progress.a), true)
   assert.equal(isBookCompleted(progress.b), true)
@@ -125,4 +125,15 @@ test('bookStatusLabel: 100% state shows for completed books', () => {
   assert.equal(bookStatusLabel(noPdf, {}), 'No file uploaded yet')
   assert.equal(bookStatusLabel(withPdf, { percent: 18.4 }), '18% read')
   assert.equal(bookStatusLabel(withPdf, {}), 'Read')
+})
+
+test('a man never sees Women books: All, search, tabs and counts exclude them', () => {
+  const all = filterBooks(BOOKS, { audience: 'all' }).map((b) => b.id)
+  assert.deepEqual(all, ['a', 'c', 'd', 'e', 'f', 'h', 'i'])
+  assert.deepEqual(filterBooks(BOOKS, { audience: 'women' }), [])
+  assert.deepEqual(filterBooks(BOOKS, { search: 'women book' }), [])
+  assert.deepEqual(filterBooks(BOOKS, { search: 'alias' }), [])
+  // The everyone book still shows for men (it is for everybody).
+  assert.ok(all.includes('i'))
+  assert.deepEqual(bookTabCounts(BOOKS), { all: 7, general: 5, ministries: 2, youth: 3 })
 })

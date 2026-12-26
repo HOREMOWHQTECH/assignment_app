@@ -45,8 +45,8 @@ app.use(cors({
   credentials: true,
   // PDF.js range loading (web book reader) needs to read range metadata
   // cross-origin, and its requests carry Authorization + Range headers.
-  allowedHeaders: ['Content-Type', 'Authorization', 'Range', 'Idempotency-Key'],
-  exposedHeaders: ['Content-Range', 'Content-Length', 'Accept-Ranges'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'Range', 'If-Range', 'Idempotency-Key'],
+  exposedHeaders: ['Content-Range', 'Content-Length', 'Accept-Ranges', 'ETag', 'Content-Disposition'],
 }))
 app.use(express.json({ limit: '2mb' }))
 app.use(express.urlencoded({ extended: true, limit: '2mb' }))
