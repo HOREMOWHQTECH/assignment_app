@@ -26,22 +26,32 @@ Real data only; nothing is mocked or defaulted to a sample value.
   2027-01-01 to the day before the conference; credited per-day capped;
   adds `hoursPrayed`/`hoursLeft`/`targetHours`/`percent`), `fasting`,
   `books`, `messages`, `bible`, `souls` milestones met before the
-  conference starts. `percent` averages capped component percents;
+  conference starts. `percent` is the equal-weighted mean of capped component percents;
   `conferences[].prayer` mirrors the prayer hours for sleek cards.
   `assignment2027` carries periodStart/dailyMinutes/audio note/book
   lists. Targets are Admin-editable via `GET/PUT /admin/targets-2027`;
   legacy target keys no longer drive KPI.
-- `goal.percent`: average of visible conference percents; `null` when
-  none have a target. `goal.belowGoal` is true only when percent is
-  non-null and < 50. `goal.message` is "Goal score below 50%"/"Goal score
-  on track" when percent exists, and `""` when it does not (no goal line).
+- `goal.percent` (hero overall): equal-weighted mean of the six capped
+  2027 component percents (prayer/fasting/books/messages/Bible/souls,
+  each capped at 100, untargeted components excluded) for the General
+  full-period milestones — overall assignment performance, not an
+  average of conference percents and independent of the selected
+  filter. Each conference `percent` uses the same formula on its own
+  milestones. `null` when no component has a target.
+  `goal.belowGoal` is true only when percent is non-null and < 50.
+  `goal.message` is "Goal score below 50%" only when percent < 50,
+  otherwise `""` (no goal line).
 - `assignments[]` for the selected conference, in display order:
-  Prayer (hours prayed/left), Fasting, Books, Messages, Bible Reading
-  (range chapters), Commentary (leaders only), Soul Winning — all vs
-  that conference's 2027 milestone.
-  Each has `logged`, `target`, `percent` (null if no target),
-  `statusText` ("Not logged" or "logged/target unit"), `path` (where to
-  log it) and `lastLoggedAt`.
+  Prayer, Fasting, Books, Messages, Bible Reading, Commentary
+  (leaders only), Soul Winning — all vs that conference's 2027
+  milestone. Dashboard rows are a percentage summary only: each has
+  `logged`, `target`, `remaining`, `percent` (null if no target),
+  `statusText` ("Not logged", then the capped percent like "50%"),
+  `path` (where to log it) and `lastLoggedAt`. Counts/targets/left
+  are shown on the respective detail pages (Prayer/Fasting, Books,
+  Messages, Bible, Soul), each with per-conference KPI cards
+  (completed/target, bar, left, %). The cannot-read audio note is
+  shown on the Books and Bible pages, not the dashboard.
 - `report`: full report (same object as `GET /reports/summary`, plus
   `conferences`, `heroPercent`, `assignments`). Category `percent` is
   null when that category has no target; `overall` averages only scored

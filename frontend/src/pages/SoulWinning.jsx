@@ -9,6 +9,7 @@ import { SOUL_TAGS, SOUL_TAG_LABEL } from '../data/souls.js'
 import { useSouls } from '../api/souls.js'
 import { useReportSummary } from '../api/reports.js'
 import { errorMessage } from '../api/client.js'
+import { ConferenceKpiGrid, componentKpiRows } from '../components/ConferenceKpi.jsx'
 
 const LABEL = Object.fromEntries(AUDIENCES.map((a) => [a.key, a.label]))
 
@@ -27,30 +28,10 @@ export default function SoulWinning() {
   const audiences = visibleAudiences(user)
   const { souls, add, remove, update } = useSouls()
   const { data: report } = useReportSummary()
-  const targets = Object.fromEntries(
-    (report?.conferences || []).map((c) => [
-      c.key,
-      c.components?.find((entry) => entry.key === 'souls')?.target || 0,
-    ]),
-  )
-  const loggedByKey = Object.fromEntries(
-    (report?.conferences || []).map((c) => [
-      c.key,
-      c.components?.find((entry) => entry.key === 'souls')?.logged || 0,
-    ]),
-  )
   const [event, setEvent] = useState('all')
   const [form, setForm] = useState(emptyForm)
   const [editingId, setEditingId] = useState(null)
   const [error, setError] = useState('')
-
-  const perEvent = useMemo(() => {
-    const map = {}
-    for (const a of audiences) {
-      map[a.key] = souls.filter((s) => (s.events || []).includes(a.key)).length
-    }
-    return map
-  }, [souls])
 
   const list = useMemo(
     () => (event === 'all' ? souls : souls.filter((s) => (s.events || []).includes(event))),
@@ -120,24 +101,12 @@ export default function SoulWinning() {
           </div>
         </div>
 
-        <div className="bench-grid">
-          {audiences.map((a) => {
-            const count = loggedByKey[a.key] ?? perEvent[a.key]
-            const target = targets[a.key] || 0
-            const pct = target ? Math.min(100, Math.round((count / target) * 100)) : 0
-            const done = target > 0 && count >= target
-            return (
-              <div key={a.key} className={`bench-card${done ? ' done' : ''}`}>
-                <div className="bench-top">
-                  <span className="bench-label">{a.label}</span>
-                  <span className="bench-count">{count}/{target}</span>
-                </div>
-                <div className="book-bar"><i style={{ width: `${pct}%` }} /></div>
-                <span className="bench-hint">{done ? 'Target reached!' : `${pct}% · ${Math.max(0, target - count)} to go`}</span>
-              </div>
-            )
-          })}
-        </div>
+        <ConferenceKpiGrid
+          rows={componentKpiRows(report?.conferences, 'souls')}
+          unit="souls"
+          ariaLabel="Conference soul winning targets"
+          loading={!report}
+        />
 
         <form className="msg-form soul-form" onSubmit={submit}>
           <input type="text" placeholder="Full name *" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />

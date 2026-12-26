@@ -71,7 +71,7 @@ export interface ConferenceProgress {
   logged: number
   /** Sum of component remaining values. */
   remaining: number
-  /** Average of capped component percents with a target; null when none (dash). */
+  /** Equal-weighted mean of the six capped component percents; null when none targeted. */
   percent: number | null
   completed: boolean
   components: ConferenceComponent[]
@@ -97,13 +97,15 @@ export interface DashboardAssignment {
   target: number
   unit: string
   percent: number | null
+  /** Dashboard summary only: "Not logged" or capped percent. */
   statusText: string
   lastLoggedAt: string | null
 }
 
 export interface DashboardResponse {
   user: DashboardUser
-  /** message is '' when percent is null (no goal line to show). */
+  /** Hero overall (General-period six components). message is
+   *  "Goal score below 50%" only when percent < 50, else ''. */
   goal: { percent: number | null; grade: string; belowGoal: boolean; message: string }
   streak: number
   filters: {

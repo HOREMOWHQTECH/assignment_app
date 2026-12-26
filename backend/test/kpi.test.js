@@ -4,7 +4,7 @@ import {
   computeConferenceKpis,
   effectiveTags,
   goalMessage,
-  heroPercentFromConferences,
+  overallAssignmentPercent,
   normalizeLegacyConfig,
 } from '../lib/kpi.js'
 import { CONFIG_DEFAULTS } from '../constants/defaults.js'
@@ -137,7 +137,7 @@ test('KPI: prayer target falls back to other role; fasting uses current month wi
   assert.equal(ministries.percent, 50)
 })
 
-test('KPI percent is null only when no component has a target; hero averages conferences', () => {
+test('KPI percent is null only when no component has a target', () => {
   const conferences = computeConferenceKpis({
     visibleKeys: ['general', 'ministries', 'youth'],
     prayerRole: 'members',
@@ -151,16 +151,40 @@ test('KPI percent is null only when no component has a target; hero averages con
   assert.deepEqual(conferences.map((c) => c.key), ['general', 'ministries', 'youth'])
   assert.equal(conferences[0].percent, 50)
   assert.equal(conferences[1].percent, null)
-  assert.equal(heroPercentFromConferences(conferences), 50)
-  assert.equal(heroPercentFromConferences([{ percent: null }]), null)
-  assert.equal(heroPercentFromConferences([{ percent: 40 }, { percent: 80 }, { percent: null }]), 60)
+  assert.equal(conferences[1].percent, null)
 })
 
-test('goalMessage: empty without a percent, below/on-track only with one', () => {
+test('overallAssignmentPercent: equal-weighted six components, capped, untargeted excluded', () => {
+  const components = [
+    { key: 'prayers', percent: 50 },
+    { key: 'fasting', percent: 100 },
+    { key: 'books', percent: 0 },
+    { key: 'messages', percent: 25 },
+    { key: 'bible', percent: 75 },
+    { key: 'souls', percent: null }, // no target: excluded, not 0
+    { key: 'commentary', percent: 100 }, // not an overall component
+  ]
+  assert.equal(overallAssignmentPercent(components), 50)
+  // Over-target components cap at 100 before averaging.
+  assert.equal(
+    overallAssignmentPercent([
+      { key: 'prayers', percent: 250 },
+      { key: 'souls', percent: 0 },
+    ]),
+    50,
+  )
+  assert.equal(overallAssignmentPercent([{ key: 'souls', percent: null }]), null)
+  assert.equal(overallAssignmentPercent([]), null)
+  assert.equal(overallAssignmentPercent(null), null)
+})
+
+test('goalMessage: below-50 line only under 50%', () => {
   assert.equal(goalMessage(null), '')
   assert.equal(goalMessage(undefined), '')
+  assert.equal(goalMessage(0), 'Goal score below 50%')
   assert.equal(goalMessage(49), 'Goal score below 50%')
-  assert.equal(goalMessage(50), 'Goal score on track')
+  assert.equal(goalMessage(50), '')
+  assert.equal(goalMessage(100), '')
 })
 
 test('config defaults invent no targets', () => {

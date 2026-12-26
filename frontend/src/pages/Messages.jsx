@@ -4,6 +4,7 @@ import Icon from '../components/Icon.jsx'
 import DeleteButton from '../components/DeleteButton.jsx'
 import { useMessages } from '../api/messages.js'
 import { errorMessage } from '../api/client.js'
+import { ConferenceKpiGrid } from '../components/ConferenceKpi.jsx'
 
 function formatDate(iso) {
   const date = new Date(iso)
@@ -48,27 +49,12 @@ export default function Messages() {
           </div>
         )}
 
-        <section
-          className="msg-conferences"
-          aria-label="Conference message targets"
-          style={{ '--cols': Math.max(1, conferences.length) }}
-        >
-          {conferences.map((conference) => (
-            <div key={conference.key} className="msg-conference">
-              <span className="msg-conference-label">{conference.label}</span>
-              <strong>{conference.logged}/{conference.target}</strong>
-              <span className="dash-track" aria-hidden="true">
-                <i style={{ width: `${conference.percent || 0}%` }} />
-              </span>
-              <span className="msg-conference-togo">
-                {conference.target > 0 && conference.remaining === 0
-                  ? 'Target met'
-                  : `${conference.remaining} to go`}
-              </span>
-            </div>
-          ))}
-          {loading && !conferences.length && <p className="dash-empty">Loading targets…</p>}
-        </section>
+        <ConferenceKpiGrid
+          rows={conferences}
+          unit="messages"
+          ariaLabel="Conference message targets"
+          loading={loading}
+        />
 
         <form className="msg-log-card" onSubmit={submit}>
           <h2>Log a message</h2>

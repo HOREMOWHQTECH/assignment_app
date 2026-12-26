@@ -1310,37 +1310,82 @@ main.screen { padding-top: 16px; }
 }
 
 /* ---- 2027 assignment KPI: compact pure-white standout cards ---- */
-.dash-filters {
-  display: flex; gap: 8px; margin-top: 14px; overflow-x: auto;
-  scrollbar-width: none; -ms-overflow-style: none; -webkit-overflow-scrolling: touch;
-}
-.dash-filters::-webkit-scrollbar { display: none; }
-.dash-filter {
-  flex: none; padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px;
-  background: #fff; color: var(--text); font: inherit; font-size: 13.5px; font-weight: 700;
-  cursor: pointer; box-shadow: var(--card-shadow);
-}
-.dash-filter.selected { background: var(--accent); border-color: var(--accent); color: #fff; }
 .dash-conference { background: #fff; gap: 7px; padding: 15px; }
-.dash-conference-rows { display: grid; gap: 3px; }
-.dash-conference-row {
-  display: flex; justify-content: space-between; gap: 8px;
-  font-size: 12px; color: var(--muted); font-weight: 600;
-}
-.dash-conference-row strong { color: var(--text); font-weight: 700; white-space: nowrap; }
 .dash-note { color: var(--muted); font-size: 13px; font-weight: 600; margin: 12px 2px 0; }
 .conf-kpi-card { background: #fff; }
 .bench-card { background: #fff; }
 [data-theme='dark'] .dash-conference,
-[data-theme='dark'] .dash-filter,
 [data-theme='dark'] .conf-kpi-card,
 [data-theme='dark'] .bench-card { background: var(--surface); }
-[data-theme='dark'] .dash-filter.selected { background: var(--accent); color: #fff; }
 @media (max-width: 420px) {
   .dash-conference { padding: 12px; }
-  .dash-conference-row { font-size: 11.5px; }
-  .dash-assignment-status { white-space: normal; text-align: right; }
 }
 .targets2027-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .targets2027-field { display: grid; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
 .targets2027-field textarea, .targets2027-field input, .targets2027-field select { width: 100%; }
+
+/* ---- Dashboard summary-only + detail-page KPI cards (26 Dec) ----
+   Dashboard: hero overall %, conference icon/name/%/bar, assignment
+   name + %/Not logged + plus. No breakdown rows, no selector pills
+   (the header native select is the selector), no audio note.
+   Detail pages (Prayer/Fasting, Books, Messages, Bible, Soul) carry
+   the counts: completed/target, bar, left, % per conference. */
+.dash-hero-overall { margin: 5px 0 0; color: #b9d8cb; font-size: 13px; font-weight: 700; line-height: 1.35; }
+.dash-conference { min-width: 0; overflow: hidden; }
+.dash-conference-label { white-space: nowrap; }
+.dash-assignment-label { flex: 1 1 auto; overflow: visible; text-overflow: clip; white-space: nowrap; }
+.dash-assignment-status { flex: none; white-space: nowrap; text-align: right; font-weight: 700; }
+.dash-assignments { background: #fff; }
+[data-theme='dark'] .dash-assignments { background: var(--surface); }
+
+.kpi-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px; margin: 14px 0 4px;
+}
+.kpi-card {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  padding: 13px 14px; border: 1px solid var(--line); border-radius: 16px;
+  background: #fff; color: var(--text); box-shadow: var(--card-shadow); line-height: 1.3;
+}
+.kpi-card.done { border-color: var(--accent); }
+.kpi-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kpi-card-label { font-size: 14px; font-weight: 800; white-space: nowrap; }
+.kpi-card-top strong { color: var(--accent); font-size: 15px; font-weight: 800; white-space: nowrap; }
+.kpi-card-count { font-size: 15px; font-weight: 800; white-space: nowrap; }
+.kpi-card-detail { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi-card-left { font-size: 12.5px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+[data-theme='dark'] .kpi-card { background: var(--surface); }
+@media (min-width: 641px) and (max-width: 900px) {
+  .kpi-grid { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); max-width: 860px; }
+  .dash-conferences { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+}
+@media (min-width: 901px) {
+  .kpi-grid { grid-template-columns: repeat(auto-fit, minmax(180px, 220px)); max-width: 980px; }
+  .dash-conferences { grid-template-columns: repeat(auto-fit, minmax(180px, 220px)); }
+  .conf-kpi-grid { grid-template-columns: repeat(auto-fit, minmax(260px, 340px)); }
+}
+@media (max-width: 640px) {
+  .dash-conference { padding: 13px; gap: 7px; }
+  .dash-assignment { gap: 8px; }
+  .dash-assignment-icon { width: 38px; height: 38px; }
+  .dash-assignment-label { font-size: 15px; }
+  .dash-assignment-status { font-size: 13px; }
+  .dash-assignment-add { width: 36px; height: 36px; }
+  .conf-kpi-card { padding: 12px 13px; gap: 8px; }
+}
+@media (max-width: 360px) {
+  .dash-assignment-icon { width: 34px; height: 34px; border-radius: 10px; }
+  .dash-assignment-label { font-size: 14px; }
+  .dash-assignment-status { font-size: 12.5px; }
+  .dash-assignment-add { width: 32px; height: 32px; }
+  .dash-assignments { padding: 0 10px; }
+  .kpi-card { padding: 11px 12px; }
+  .kpi-card-count { font-size: 14px; }
+}
+@media (min-width: 641px) {
+  .dash-select { flex: 0 1 340px; }
+}
+@media (max-width: 360px) {
+  .dash-assignment-label { font-size: 13.5px; }
+  .dash-assignment-status { font-size: 12px; }
+}

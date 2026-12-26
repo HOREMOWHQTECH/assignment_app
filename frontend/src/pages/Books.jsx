@@ -5,6 +5,9 @@ import Icon from '../components/Icon.jsx'
 import { useBookProgress, useBooksLibrary, useBookCovers } from '../api/books.js'
 import { errorMessage } from '../api/client.js'
 import { BOOK_TABS, bookTabCounts, filterBooks } from '../lib/bookFilter.js'
+import { useReportSummary } from '../api/reports.js'
+import { useAuth } from '../auth/AuthContext.jsx'
+import { ConferenceKpiGrid, componentKpiRows } from '../components/ConferenceKpi.jsx'
 
 export default function Books() {
   const [audience, setAudience] = useState('all')
@@ -27,7 +30,15 @@ export default function Books() {
 
   const total = summary?.total ?? 0
   const completed = summary?.completed ?? 0
-  const percent = total > 0 ? Math.round((completed / total) * 100) : 0
+  // 2027 required-books KPI per conference (Admin targets, backend
+  // gender-filtered) + the cannot-read audio note that used to sit
+  // on the dashboard.
+  const { data: report, isLoading: reportLoading } = useReportSummary()
+  const { user } = useAuth()
+  const showWomen = user?.role === 'admin' || user?.gender === 'female'
+  const tabs = BOOK_TABS.filter((tab) => tab.key !== 'women' || showWomen)
+  const kpiRows = componentKpiRows(report?.conferences, 'books')
+  const audioNote = report?.assignment2027?.audio?.note
 
   return (
     <AppShell
@@ -63,18 +74,19 @@ export default function Books() {
           </label>
         )}
 
-        <section className="books-summary" aria-label="Reading progress">
-          <p>
-            <strong>{summary ? `${completed} of ${total}` : '—'}</strong>
-            {' '}books completed
-          </p>
-          <span className="dash-track" aria-hidden="true">
-            <i style={{ width: `${percent}%` }} />
-          </span>
-        </section>
+        <ConferenceKpiGrid
+          rows={kpiRows}
+          unit="books"
+          ariaLabel="Conference book targets"
+          loading={reportLoading}
+        />
+        {summary && (
+          <p className="dash-note">{completed} of {total} books in the library completed</p>
+        )}
+        {audioNote && <p className="dash-note">{audioNote}</p>}
 
         <div className="books-tabs" role="tablist" aria-label="Book audiences">
-          {BOOK_TABS.map((tab) => (
+          {tabs.map((tab) => (
             <button
               key={tab.key}
               type="button"

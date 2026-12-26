@@ -7,6 +7,7 @@ import { useDashboard } from '../api/dashboard.js'
 import { errorMessage } from '../api/client.js'
 import { useTheme } from '../theme/ThemeContext.jsx'
 import { pctText, withSuffix } from '../lib/format.js'
+import { assignmentStatusText } from '../lib/conferenceKpi.js'
 
 const CONFERENCE_ICONS = { women: 'heart', ministries: 'book', youth: 'star', general: 'users' }
 const ASSIGNMENT_ICONS = {
@@ -19,14 +20,6 @@ const ASSIGNMENT_ICONS = {
   messages: 'chat',
 }
 
-const COMPONENT_ROWS = [
-  ['fasting', 'Fasting', (c) => `${c.logged}/${c.target} days`],
-  ['books', 'Books', (c) => `${c.logged}/${c.target}`],
-  ['messages', 'Messages', (c) => `${c.logged}/${c.target}`],
-  ['bible', 'Bible', (c) => `${c.rangeLabel} ${c.logged}/${c.target}`],
-  ['souls', 'Souls', (c) => `${c.logged}/${c.target}`],
-]
-
 
 function HeroRing({ percent }) {
   const radius = 52
@@ -37,8 +30,8 @@ function HeroRing({ percent }) {
       className="dash-ring"
       role="img"
       aria-label={percent === null || percent === undefined
-        ? 'Conference progress'
-        : `${percent}% of conference target`}
+        ? 'Overall assignment progress'
+        : `Overall assignment progress ${percent}%`}
     >
       <svg viewBox="0 0 120 120" aria-hidden="true">
         <circle className="dash-ring-track" cx="60" cy="60" r={radius} />
@@ -121,21 +114,6 @@ export default function Dashboard() {
           </button>
         </header>
 
-        {filters.length > 0 && (
-          <nav className="dash-filters" aria-label="Conference filter">
-            {filters.map((filter) => (
-              <button
-                key={filter.value}
-                type="button"
-                className={`dash-filter${selection === filter.value ? ' selected' : ''}`}
-                aria-pressed={selection === filter.value}
-                onClick={() => setSelection(filter.value)}
-              >
-                {filter.label}
-              </button>
-            ))}
-          </nav>
-        )}
 
         {error && (
           <div className="auth-err dash-error" role="alert">
@@ -153,6 +131,7 @@ export default function Dashboard() {
               <div className="dash-hero-text">
                 <h1>{user.name}</h1>
                 {subtitle && <p className="dash-hero-sub">{subtitle}</p>}
+                <p className="dash-hero-overall">Overall assignment progress</p>
                 {percent !== null && data.goal.message && (
                   <p className={`dash-hero-goal${data.goal.belowGoal ? ' below' : ''}`}>
                     {data.goal.message}
@@ -172,7 +151,7 @@ export default function Dashboard() {
                   type="button"
                   className={`dash-conference${selection === conference.key ? ' selected' : ''}`}
                   aria-pressed={selection === conference.key}
-                  aria-label={`${conference.label}, ${pctText(conference.percent)}${conference.prayer ? `, ${conference.prayer.hoursPrayed} hours prayed, ${conference.prayer.hoursLeft} hours left` : ''}`}
+                  aria-label={`${conference.label}, ${pctText(conference.percent)}`}
                   onClick={() => setSelection(conference.key)}
                 >
                   <span className="dash-conference-top">
@@ -182,24 +161,6 @@ export default function Dashboard() {
                     </strong>
                   </span>
                   <span className="dash-conference-label">{conference.label}</span>
-                  {conference.prayer && (
-                    <span className="dash-conference-detail">
-                      {conference.prayer.hoursPrayed}h prayed · {conference.prayer.hoursLeft}h left
-                      {' '}({pctText(conference.prayer.percent)})
-                    </span>
-                  )}
-                  <span className="dash-conference-rows">
-                    {COMPONENT_ROWS.map(([key, label, format]) => {
-                      const entry = conference.components?.find((c) => c.key === key)
-                      if (!entry) return null
-                      return (
-                        <span key={key} className="dash-conference-row">
-                          <span>{label}</span>
-                          <strong>{format(entry)} · {pctText(entry.percent)}</strong>
-                        </span>
-                      )
-                    })}
-                  </span>
                   <span className="dash-track" aria-hidden="true">
                     <i style={{ width: `${conference.percent || 0}%` }} />
                   </span>
@@ -218,7 +179,9 @@ export default function Dashboard() {
                     <Icon name={ASSIGNMENT_ICONS[assignment.key] || 'book'} />
                   </span>
                   <span className="dash-assignment-label">{assignment.label}</span>
-                  <span className="dash-assignment-status">{assignment.statusText}</span>
+                  <span className="dash-assignment-status">
+                    {assignmentStatusText(assignment.logged, assignment.percent)}
+                  </span>
                   <Link
                     className="dash-assignment-add"
                     to={assignment.path}
@@ -232,9 +195,6 @@ export default function Dashboard() {
                 <p className="dash-empty">No assignments available yet.</p>
               )}
             </section>
-            {data.assignment2027?.audio?.note && (
-              <p className="dash-note">{data.assignment2027.audio.note}</p>
-            )}
           </>
         )}
       </main>

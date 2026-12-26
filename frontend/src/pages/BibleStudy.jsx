@@ -4,6 +4,8 @@ import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
 import { getLevel } from '../data/bible.js'
 import { useBibleProgress, useBibleBooks, bibleStats } from '../api/bibleStudy.js'
+import { useReportSummary } from '../api/reports.js'
+import { ConferenceKpiGrid, componentKpiRows } from '../components/ConferenceKpi.jsx'
 
 const TABS = [
   { key: 'all', label: 'All Books' },
@@ -90,6 +92,12 @@ export default function BibleStudy() {
   }, [tab, query, books])
 
   const pct = totalChapters ? Math.round((stats.done / totalChapters) * 100) : 0
+  // 2027 Bible-range KPI per conference (Admin targets, backend
+  // gender-filtered) + the cannot-read audio note from the dashboard.
+  const { data: report, isLoading: reportLoading } = useReportSummary()
+  const kpiRows = componentKpiRows(report?.conferences, 'bible', (entry) => entry.rangeLabel)
+  const audioNote = report?.assignment2027?.audio?.note
+  const commentaryNote = report?.assignment2027?.commentaryNote
 
   return (
     <AppShell title="Bible Study Tracker">
@@ -101,6 +109,15 @@ export default function BibleStudy() {
             <span className="bs-stat"><Icon name="flame" />{pct}% complete</span>
           </div>
         </div>
+
+        <ConferenceKpiGrid
+          rows={kpiRows}
+          unit="chapters"
+          ariaLabel="Conference Bible reading targets"
+          loading={reportLoading}
+        />
+        {commentaryNote && <p className="dash-note">{commentaryNote}</p>}
+        {audioNote && <p className="dash-note">{audioNote}</p>}
 
         <div className="bs-filters">
           <div className="bs-tabs" role="tablist">

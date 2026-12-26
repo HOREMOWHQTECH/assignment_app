@@ -329,19 +329,44 @@ export function computeConferenceKpis({
   })
 }
 
-// Hero ring: average of the visible conference percents that have any
-// Admin target. Null when none do (clients render a dash, no message).
-export function heroPercentFromConferences(conferences) {
-  const percents = (conferences || [])
-    .map((entry) => entry?.percent)
-    .filter((percent) => percent !== null && percent !== undefined && Number.isFinite(percent))
-  if (!percents.length) return null
-  return Math.round(percents.reduce((sum, percent) => sum + percent, 0) / percents.length)
+// Overall assignment performance (dashboard hero + each conference %).
+//
+// Formula: equal-weighted mean of the six 2027 assignment components —
+// prayers, fasting, books, messages, bible, souls — where each
+// component percent is min(100, logged/target x 100) and components
+// with no Admin target (percent null) are excluded, never scored 0.
+// Equal weights stop large-unit components (prayer minutes, Bible
+// chapters) swamping small-unit ones (souls). The hero uses the
+// General (full-period) conference components, so it is one overall
+// score and does not move when the dashboard selector changes; each
+// conference card uses the same formula on that conference's
+// milestones. Null when no component has a target (clients render a
+// dash, no message).
+export const OVERALL_COMPONENT_WEIGHTS = {
+  prayers: 1,
+  fasting: 1,
+  books: 1,
+  messages: 1,
+  bible: 1,
+  souls: 1,
 }
 
-// Goal line under the hero. Empty when there is no percent to describe —
-// never a "no target set" notice.
+export function overallAssignmentPercent(components) {
+  let weighted = 0
+  let weights = 0
+  for (const entry of components || []) {
+    const weight = OVERALL_COMPONENT_WEIGHTS[entry?.key]
+    if (!weight || entry.percent === null || entry.percent === undefined) continue
+    if (!Number.isFinite(entry.percent)) continue
+    weighted += Math.min(100, Math.max(0, entry.percent)) * weight
+    weights += weight
+  }
+  return weights ? Math.round(weighted / weights) : null
+}
+
+// Goal line under the hero: shown only below 50%. Empty at/above 50%
+// and when there is no percent — never a "no target set" notice.
 export function goalMessage(percent) {
   if (percent === null || percent === undefined || !Number.isFinite(percent)) return ''
-  return percent < 50 ? 'Goal score below 50%' : 'Goal score on track'
+  return percent < 50 ? 'Goal score below 50%' : ''
 }

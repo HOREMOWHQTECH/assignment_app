@@ -10,7 +10,7 @@ import { Soul } from '../schema/Soul.js'
 import { User } from '../schema/User.js'
 import { getConfig } from './config.js'
 import { targetPercent } from './guards.js'
-import { heroPercentFromConferences } from './kpi.js'
+import { overallAssignmentPercent } from './kpi.js'
 import { computeTargets2027 } from './targets2027.js'
 
 function grade(progress) {
@@ -138,16 +138,25 @@ export async function computeReport(userId, filterKey = null) {
     ),
   ]
 
-  const scored = categories.filter((entry) => entry.percent !== null)
-  const overall = scored.length
-    ? Math.round(scored.reduce((sum, entry) => sum + entry.percent, 0) / scored.length)
-    : null
+  // Hero/overall: equal-weighted mean of the six capped 2027
+  // components (prayer/fasting/books/messages/Bible/souls) for the
+  // General full-period milestones — see lib/kpi.js. Not an average
+  // of conference percents, and independent of the selected filter.
+  const overall = overallAssignmentPercent(general?.components)
 
   const lastAt = (entries) => {
     const times = entries.map((e) => new Date(e.date).getTime()).filter(Number.isFinite)
     return times.length ? new Date(Math.max(...times)).toISOString() : null
   }
-  const assignment = ({ key, label, path, entry, unit, statusText, lastLoggedAt = null }) => ({
+  // Dashboard rows are a percentage summary only: "Not logged" until
+  // something is logged, then the capped percent. Counts/targets stay
+  // in logged/target/remaining for the detail pages, which show them.
+  const simpleStatus = (entry) => {
+    if (!entry.logged) return 'Not logged'
+    const percent = targetPercent(entry.logged, entry.target)
+    return percent === null ? 'Logged' : `${percent}%`
+  }
+  const assignment = ({ key, label, path, entry, unit, lastLoggedAt = null }) => ({
     key,
     label,
     path,
@@ -156,11 +165,7 @@ export async function computeReport(userId, filterKey = null) {
     remaining: Math.max(0, entry.target - entry.logged),
     unit,
     percent: targetPercent(entry.logged, entry.target),
-    statusText:
-      statusText ||
-      (entry.target > 0
-        ? `${entry.logged}/${entry.target} ${unit} · ${Math.max(0, entry.target - entry.logged)} left`
-        : `${entry.logged} ${unit} logged`),
+    statusText: simpleStatus(entry),
     lastLoggedAt,
   })
 
@@ -169,7 +174,6 @@ export async function computeReport(userId, filterKey = null) {
   const assignments = [
     assignment({
       key: 'prayers', label: 'Prayer', path: '/prayer-fasting', entry: prayer, unit: 'minutes',
-      statusText: `${prayer.hoursPrayed}h prayed · ${prayer.hoursLeft}h left (${prayer.percent ?? '—'}%)`,
       lastLoggedAt: lastAt(sessions),
     }),
     assignment({
@@ -178,9 +182,6 @@ export async function computeReport(userId, filterKey = null) {
     }),
     assignment({
       key: 'book-reading', label: 'Books', path: '/books', entry: sel('books'), unit: 'books',
-      statusText: sel('books').missingRequired?.length && selectedKey === 'women'
-        ? `${sel('books').logged}/${sel('books').target} books · required: ${sel('books').missingRequired.join('; ')}`
-        : undefined,
       lastLoggedAt: bookDocs.length
         ? new Date(Math.max(...bookDocs.map((d) => Number(d.lastRead) || 0))).toISOString()
         : null,
@@ -192,7 +193,6 @@ export async function computeReport(userId, filterKey = null) {
     assignment({
       key: 'bible-reading', label: 'Bible Reading', path: '/bible-study', entry: sel('bible'),
       unit: 'chapters',
-      statusText: `${sel('bible').rangeLabel}: ${sel('bible').logged}/${sel('bible').target} chapters`,
       lastLoggedAt: bibleDoc?.updatedAt ? new Date(bibleDoc.updatedAt).toISOString() : null,
     }),
     ...(result.isLeader
@@ -205,7 +205,7 @@ export async function computeReport(userId, filterKey = null) {
           remaining: Math.max(0, sel('bible').target - sel('bible').logged),
           unit: 'chapters',
           percent: sel('bible').percent,
-          statusText: result.summary.commentaryNote,
+          statusText: simpleStatus(sel('bible')),
           lastLoggedAt: null,
         }]
       : []),
@@ -220,7 +220,7 @@ export async function computeReport(userId, filterKey = null) {
     categories,
     conference: selected,
     conferences,
-    heroPercent: heroPercentFromConferences(conferences),
+    heroPercent: overall,
     assignments,
     selectedConference: selectedKey,
     // 2027 config summary for clients (daily rate, audio note, lists).

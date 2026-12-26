@@ -23,6 +23,7 @@
 import { BIBLE_BOOKS } from '../constants/bible-books.js'
 import { TARGETS_2027_DEFAULTS } from '../constants/targets2027.js'
 import { mergeConfig, targetPercent, visibleConferenceKeys } from './guards.js'
+import { overallAssignmentPercent } from './kpi.js'
 
 export const CONFERENCE_ORDER_2027 = ['women', 'ministries', 'youth', 'general']
 export const CONFERENCE_LABELS_2027 = {
@@ -338,10 +339,8 @@ export function computeTargets2027({
       }),
     ]
 
-    const scored = components.filter((entry) => entry.percent !== null)
-    const percent = scored.length
-      ? Math.round(scored.reduce((sum, entry) => sum + entry.percent, 0) / scored.length)
-      : null
+    // Same equal-weighted formula as the dashboard hero (lib/kpi.js).
+    const percent = overallAssignmentPercent(components)
     const prayerComponent = components[0]
 
     return {

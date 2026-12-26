@@ -79,7 +79,10 @@ not recompute targets.
     completed, startDate, endDate, phase, prayer: { hoursPrayed,
     rawHoursPrayed, targetHours, hoursLeft, percent, dailyMinutes,
     days }, components[] }` — visible conferences only (no Women for
-    men). `percent` averages capped component percents.
+    men). `percent` is the equal-weighted mean of the six capped component
+  percents (prayer/fasting/books/messages/Bible/souls; untargeted
+  excluded). The dashboard hero applies the same formula to the
+  General full-period components (overall assignment performance).
   - `components[]`: `{ key: prayers|fasting|books|messages|bible|souls,
     label, logged, target, remaining, percent, unit, … }`. Prayers add
     `hoursPrayed/hoursLeft/targetHours/dailyMinutes/days`; books add
