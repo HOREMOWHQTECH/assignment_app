@@ -4,7 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/generate-pwa-icons.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/generate-pwa-icons.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test \"test/*.test.js\""

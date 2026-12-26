@@ -4,7 +4,7 @@ import Icon from '../components/Icon.jsx'
 import DeleteButton from '../components/DeleteButton.jsx'
 import { useMessages } from '../api/messages.js'
 import { errorMessage } from '../api/client.js'
-import { ConferenceKpiGrid } from '../components/ConferenceKpi.jsx'
+import { ConferenceKpiCard } from '../components/ConferenceKpi.jsx'
 
 function formatDate(iso) {
   const date = new Date(iso)
@@ -40,7 +40,7 @@ export default function Messages() {
 
   return (
     <AppShell title="Messages">
-      <main className="screen">
+      <main className="ui-page">
 
         {loadError && (
           <div className="auth-err dash-error" role="alert">
@@ -49,14 +49,14 @@ export default function Messages() {
           </div>
         )}
 
-        <ConferenceKpiGrid
+        <ConferenceKpiCard
           rows={conferences}
           unit="messages"
           ariaLabel="Conference message targets"
           loading={loading}
         />
 
-        <form className="msg-log-card" onSubmit={submit}>
+        <form className="ui-card ui-form-card msg-log-card" onSubmit={submit}>
           <h2>Log a message</h2>
           <input
             type="text"
@@ -81,11 +81,11 @@ export default function Messages() {
           <p className="msg-log-note">Counts toward all conferences automatically</p>
         </form>
 
-        <h2 className="dash-section-title">Logged messages</h2>
-        <section className="msg-list-new" aria-label="Logged messages">
+        <h2 className="ui-section-title">Logged messages</h2>
+        <section className="ui-card ui-list-card msg-list-new" aria-label="Logged messages">
           {entries.map((message) => (
-            <div key={message.id} className="msg-row">
-              <span className="msg-row-icon"><Icon name="play" /></span>
+            <div key={message.id} className="ui-row msg-row">
+              <span className="ui-tile msg-row-icon"><Icon name="play" /></span>
               <span className="msg-row-text">
                 <strong>{message.title}</strong>
                 <span>{message.speaker}{message.pending ? ' · Saving…' : ''}</span>
@@ -99,12 +99,12 @@ export default function Messages() {
             </div>
           ))}
           {!loading && !entries.length && !loadError && (
-            <div className="msg-empty">
+            <div className="ui-note msg-empty">
               <p>No messages logged yet.</p>
               <p>Your logged messages will appear here, newest first.</p>
             </div>
           )}
-          {loading && <p className="dash-empty">Loading messages…</p>}
+          {loading && <p className="ui-note">Loading messages…</p>}
         </section>
       </main>
     </AppShell>

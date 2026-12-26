@@ -7,7 +7,7 @@ import { errorMessage } from '../api/client.js'
 import { BOOK_TABS, bookTabCounts, filterBooks, librarySummary } from '../lib/bookFilter.js'
 import { useReportSummary } from '../api/reports.js'
 import { useAuth } from '../auth/AuthContext.jsx'
-import { ConferenceKpiGrid, componentKpiRows } from '../components/ConferenceKpi.jsx'
+import { ConferenceKpiCard, componentKpiRows } from '../components/ConferenceKpi.jsx'
 
 export default function Books() {
   const [audience, setAudience] = useState('all')
@@ -36,7 +36,6 @@ export default function Books() {
   const total = allBooks.length ? live.total : summary?.total ?? 0
   const completed =
     progressLoading && summary ? summary.completed : live.completed
-  const libraryPercent = total > 0 ? Math.round((completed / total) * 100) : 0
   // 2027 required-books KPI per conference (Admin targets, backend
   // gender-filtered) + the cannot-read audio note that used to sit
   // on the dashboard.
@@ -77,10 +76,10 @@ export default function Books() {
         </button>
       )}
     >
-      <main className="screen">
+      <main className="ui-page books-main">
 
         {searchOpen && (
-          <label className="books-search">
+          <label className="ui-search books-search">
             <Icon name="search" />
             <input
               type="search"
@@ -93,26 +92,26 @@ export default function Books() {
           </label>
         )}
 
-        {requiredCount > 0 && (
-          <p className="books-kpi-head">
-            2027 required books · {audienceLabel} list of {requiredCount}
-            <span>Conference targets below count only these.</span>
-          </p>
-        )}
-        <ConferenceKpiGrid
+        <h2 className="ui-page-title">2027 required books</h2>
+        <p className="ui-page-sub">
+          {requiredCount > 0
+            ? `${audienceLabel} list of ${requiredCount}. Targets count only these.`
+            : 'Targets count only the required list.'}
+        </p>
+        <ConferenceKpiCard
           rows={kpiRows}
           unit="books"
           ariaLabel="2027 required-book conference targets"
           loading={reportLoading}
         />
         {(summary || allBooks.length > 0) && (
-          <p className="dash-note">
-            Library (all books): {completed} of {total} completed · {libraryPercent}%
+          <p className="ui-note-line">
+            Library: {completed} of {total} completed.
+            {audioNote ? ` ${audioNote}` : ' If you cannot read, listen to the audio books and audio Bible at least 3 times.'}
           </p>
         )}
-        {audioNote && <p className="dash-note">{audioNote}</p>}
 
-        <div className="books-tabs" role="tablist" aria-label="Book audiences">
+        <div className="ui-segmented books-tabs" role="tablist" aria-label="Book audiences">
           {tabs.map((tab) => (
             <button
               key={tab.key}
@@ -135,69 +134,55 @@ export default function Books() {
           </div>
         )}
 
-        <section className="books-list" aria-label="Books">
+        <section className="ui-card books-card" aria-label="Books">
           {books.map((book) => {
             const state = progress[book.id] || {}
             const isCompleted = Boolean(state.completed)
             return (
-              <article key={book.id} className="book-row">
-                <Link className="book-row-cover" to={`/books/${encodeURIComponent(book.id)}`} aria-label={`Open ${book.title}`}>
+              <article key={book.id} className="books-row">
+                <Link className="books-cover" to={`/books/${encodeURIComponent(book.id)}`} aria-label={`Open ${book.title}`}>
                   {covers[book.id] ? (
                     <img src={covers[book.id]} alt="" />
                   ) : (
-                    <span className="book-row-cover-blank"><Icon name="book" /></span>
+                    <span className="books-cover-blank"><Icon name="book" /></span>
                   )}
                 </Link>
-                <div className="book-row-body">
-                  <h2>{book.title}</h2>
-                  {book.author && <p className="book-row-author">{book.author}</p>}
-                  {!book.pdf && <p className="book-row-note">No file uploaded yet</p>}
-                  {state.percent > 0 && !isCompleted && (
-                    <p className="book-row-note">{Math.round(state.percent)}% read</p>
-                  )}
-                  <div className="book-row-foot">
-                    {isCompleted ? (
-                      <button
-                        type="button"
-                        className="book-row-completed"
-                        onClick={() => toggleCompleted(book.id, false)}
-                        title="Unmark as completed"
-                        aria-label={`Unmark ${book.title} as completed`}
-                      >
-                        <Icon name="check" /> Completed · Undo
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="book-row-done"
-                        onClick={() => toggleCompleted(book.id, true)}
-                        title="Mark as completed (e.g. finished the hard copy)"
-                      >
-                        <Icon name="check" /> Done
-                      </button>
-                    )}
-                    <Link
-                      className={`book-row-read${isCompleted ? ' again' : ''}`}
-                      to={`/books/${encodeURIComponent(book.id)}`}
-                    >
-                      {isCompleted ? 'Read again' : 'Read'}
-                    </Link>
-                  </div>
-                </div>
+                <Link className="books-row-text" to={`/books/${encodeURIComponent(book.id)}`}>
+                  <strong>{book.title}</strong>
+                  <span>
+                    {book.author ? `${book.author} · ` : ''}
+                    {!book.pdf
+                      ? 'No file uploaded yet'
+                      : isCompleted
+                        ? 'Read again'
+                        : state.percent > 0
+                          ? `${Math.round(state.percent)}% read`
+                          : 'Read'}
+                  </span>
+                </Link>
+                <button
+                  type="button"
+                  className={`ui-check${isCompleted ? ' on' : ''}`}
+                  onClick={() => toggleCompleted(book.id, !isCompleted)}
+                  title={isCompleted ? 'Unmark as completed' : 'Mark as completed'}
+                  aria-label={isCompleted ? `Unmark ${book.title} as completed` : `Mark ${book.title} as completed`}
+                  aria-pressed={isCompleted}
+                >
+                  <Icon name="check" />
+                </button>
               </article>
             )
           })}
 
-          {library.isLoading && <p className="dash-empty">Loading books…</p>}
+          {library.isLoading && <p className="ui-note" role="status">Loading books…</p>}
           {!library.isLoading && !books.length && !library.error && (
-            <div className="msg-empty">
-              <p>{debouncedSearch
+            <p className="ui-note">
+              {debouncedSearch
                 ? `No books match “${debouncedSearch}”${audience !== 'all' ? ' in this audience' : ''}.`
                 : audience !== 'all'
                   ? 'No books in this audience yet.'
-                  : 'No books have been uploaded yet.'}</p>
-              <p>Books added by an admin will appear here.</p>
-            </div>
+                  : 'No books have been uploaded yet. Books added by an admin will appear here.'}
+            </p>
           )}
         </section>
 

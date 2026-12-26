@@ -25,7 +25,7 @@ const MODULES = [
 
 function Section({ title, sub, children }) {
   return (
-    <section className="admin-section">
+    <section className="ui-card ui-form-card admin-section">
       <h2>{title}</h2>
       {sub && <p className="sub">{sub}</p>}
       {children}
@@ -286,7 +286,7 @@ export default function Admin() {
 
   return (
     <AppShell title="Admin">
-      <main>
+      <main className="ui-page admin-main">
         <div className="bs-head">
           <div className="bs-stats">
             <span className="bs-stat"><Icon name="book" />{allBooks.length} books</span>

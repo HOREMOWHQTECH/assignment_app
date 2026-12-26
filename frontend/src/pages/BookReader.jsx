@@ -3,7 +3,8 @@ import { Link, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion, useReducedMotion } from 'framer-motion'
 import AppShell from '../components/AppShell.jsx'
-import PageActions from '../components/PageActions.jsx'
+import Icon from '../components/Icon.jsx'
+import { useTheme } from '../theme/ThemeContext.jsx'
 import PdfImageReader from '../components/PdfImageReader.jsx'
 import BookBlocks from '../components/BookBlocks.jsx'
 import SpeechBar from '../components/SpeechBar.jsx'
@@ -1055,18 +1056,20 @@ export function PhysicalBookReader({
       {/* Header: back link + focus/actions (hidden in focus mode — the book
           owns the whole screen there; Exit Focus floats + ESC exits) */}
       {!focusMode && (
-      <div className="mx-auto flex w-full max-w-5xl shrink-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="reader-head mx-auto w-full max-w-5xl shrink-0">
+        <div className="reader-head-row">
           {backTo && (
-            <Link className="btn ghost sm shrink-0" to={backTo}>
-              &larr; {backLabel}
+            <Link className="reader-back" to={backTo} aria-label={`Back to ${backLabel || 'library'}`}>
+              <Icon name="arrowL" />
             </Link>
           )}
+          <span className="reader-head-title" title={bookTitle}>{bookTitle}</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="reader-head-actions">
           {onToggleFocusMode && (
-            <button type="button" onClick={onToggleFocusMode} className="btn ghost sm">
-              Focus Mode
+            <button type="button" onClick={onToggleFocusMode} className="reader-action-btn" aria-label="Focus Mode">
+              <Icon name="focus" />
+              Focus
             </button>
           )}
           {headerActions}
@@ -1351,6 +1354,7 @@ export function PhysicalBookReader({
 export default function BookReader() {
   const { bookId } = useParams()
   const { isAuthenticated } = useAuth()
+  const { toggleTheme } = useTheme()
   const [focusMode, setFocusMode] = useState(false)
 
   useEffect(() => {
@@ -1386,9 +1390,10 @@ export default function BookReader() {
     [bookId, update],
   )
 
-  // Cleaned structured content (backend cleaner). When present, the book
-  // reads as a continuous measured-pagination stream of blocks.
-  const contentQuery = useBookContent(bookId)
+  // A book with a PDF always opens the original PDF (no text mode).
+  // Cleaned structured content is only the fallback for a book with no
+  // PDF file, so it is not even fetched for PDF books.
+  const contentQuery = useBookContent(bookId, { enabled: Boolean(book && !book.pdf) })
   const cleanedChapters = useMemo(() => {
     const chapters = contentQuery.data?.chapters
     if (!Array.isArray(chapters) || !chapters.length) return null
@@ -1416,20 +1421,6 @@ export default function BookReader() {
     }
     return null
   }, [cleanedChapters, saved.page])
-
-  // Default to the original PDF formatting; the cleaned text view is an
-  // explicit toggle (persisted per device).
-  const [viewMode, setViewMode] = useState(() => {
-    try {
-      return window.localStorage.getItem('horemow-book-view') === 'text' ? 'text' : 'original'
-    } catch {
-      return 'original'
-    }
-  })
-  const switchViewMode = useCallback((mode) => {
-    setViewMode(mode)
-    try { window.localStorage.setItem('horemow-book-view', mode) } catch { /* private mode */ }
-  }, [])
 
   const handleContentBlockChange = useCallback(
     ({ chapterId, blockIndex, srcPage }) => {
@@ -1479,29 +1470,23 @@ export default function BookReader() {
     )
   }
 
-  const completionControl = !saved.completed ? (
+  const completionControl = (
     <button
-      className="btn pri sm"
+      className={`reader-action-btn${saved.completed ? ' is-completed' : ''}`}
       type="button"
-      onClick={() => markCompleted(bookId, true)}
+      onClick={() => markCompleted(bookId, !saved.completed)}
+      title={saved.completed ? 'Unmark as completed' : 'Mark as completed'}
+      aria-pressed={Boolean(saved.completed)}
     >
-      Done
-    </button>
-  ) : (
-    <button
-      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-accent-soft text-accent text-xs font-bold"
-      type="button"
-      onClick={() => markCompleted(bookId, false)}
-      title="Unmark as completed"
-    >
-      Completed · Undo
+      <Icon name="check" />
+      {saved.completed ? 'Done · Undo' : 'Done'}
     </button>
   )
 
   const readerNode = (
     <>
       {syncError && <p className="form-error mb-2">{syncError}</p>}
-      {cleanedChapters && viewMode === 'text' ? (
+      {!book.pdf && cleanedChapters ? (
         <PhysicalBookReader
           key={`${bookId}-cleaned`}
           book={{ ...book, chapters: cleanedChapters }}
@@ -1512,15 +1497,9 @@ export default function BookReader() {
           backLabel="Library"
           focusMode={focusMode}
           onToggleFocusMode={() => setFocusMode((f) => !f)}
-          headerActions={
-            <>
-              {focusMode && <PageActions />}
-              <button className="btn ghost sm" type="button" onClick={() => switchViewMode('original')}>Original PDF</button>
-              {completionControl}
-            </>
-          }
+          headerActions={completionControl}
         />
-      ) : book.pdf && contentQuery.isLoading && viewMode === 'text' ? (
+      ) : !book.pdf && contentQuery.isLoading ? (
         <PhysicalBookReader
           key={`loading-content-${bookId}`}
           book={{ id: bookId, title: 'Opening book…', author: '', chapters: [] }}
@@ -1529,20 +1508,39 @@ export default function BookReader() {
           backLabel="Library"
         />
       ) : book.pdf ? (
-        <>
-          <div className={`flex w-full flex-wrap items-center justify-between gap-2 pb-2${focusMode ? ' hidden' : ''}`}>
-            <Link className="btn ghost sm shrink-0" to="/books">
-              &larr; Library
-            </Link>
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-[var(--muted)]">{book.title}</span>
-              {cleanedChapters && (
-                <button className="btn ghost sm" type="button" onClick={() => switchViewMode('text')}>Text view</button>
-              )}
-              <button className="btn ghost sm" type="button" onClick={() => setFocusMode(true)}>Focus Mode</button>
-              {completionControl}
-            </div>
-          </div>
+        <div className="reader-wrap">
+          {!focusMode && (
+            <>
+              <header className="reader-topbar">
+                <Link className="reader-back" to="/books" aria-label="Back to library">
+                  <Icon name="arrowL" />
+                </Link>
+                <h1 className="reader-topbar-title" title={book.title}>{book.title}</h1>
+                <button
+                  type="button"
+                  className="reader-theme-btn"
+                  aria-label="Switch theme"
+                  title="Switch theme"
+                  onClick={toggleTheme}
+                >
+                  <Icon name="sun" className="i sun" />
+                  <Icon name="moon" className="i moon" />
+                </button>
+              </header>
+              <div className="reader-actions">
+                <button
+                  className="reader-action-btn"
+                  type="button"
+                  onClick={() => setFocusMode(true)}
+                  aria-label="Focus Mode"
+                >
+                  <Icon name="focus" />
+                  Focus
+                </button>
+                {completionControl}
+              </div>
+            </>
+          )}
           <PdfImageReader
             fileEndpoint={`/books/${bookId}/file`}
             speechEndpoint={`/books/${bookId}/pages`}
@@ -1552,7 +1550,7 @@ export default function BookReader() {
             focusMode={focusMode}
             onToggleFocusMode={() => setFocusMode((current) => !current)}
           />
-        </>
+        </div>
       ) : (
         <section className="card" style={{ marginTop: 16 }}>
           <h2>{book.title}</h2>
@@ -1570,8 +1568,8 @@ export default function BookReader() {
   )
 
   return (
-    <AppShell>
-      <main className="max-w-7xl mx-auto pb-4">
+    <AppShell bare>
+      <main className="reader-main">
         {readerNode}
       </main>
     </AppShell>

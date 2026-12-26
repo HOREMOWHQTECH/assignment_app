@@ -45,10 +45,10 @@ export default function Reports() {
   const [copied, setCopied] = useState(false)
 
   if (isLoading || !data) {
-    return <AppShell><main style={{ padding: 40 }}><p className="sub">Loading report…</p></main></AppShell>
+    return <AppShell title="Official Report"><main className="ui-page"><p className="ui-note">Loading report…</p></main></AppShell>
   }
   if (error) {
-    return <AppShell><main style={{ padding: 40 }}><p className="form-error">{error.message}</p></main></AppShell>
+    return <AppShell title="Official Report"><main className="ui-page"><p className="form-error">{error.message}</p></main></AppShell>
   }
 
   const conferences = Array.isArray(data.conferences) && data.conferences.length ? data.conferences : (data.conference ? [data.conference] : [])
@@ -76,8 +76,8 @@ export default function Reports() {
   }
 
   return (
-    <AppShell title="Progress Report">
-      <main>
+    <AppShell title="Official Report">
+      <main className="ui-page">
         <div className="bs-head">
           <div className="bs-stats">
             <button className="btn pri" type="button" onClick={download}><Icon name="plus" /> Download report</button>
@@ -85,7 +85,7 @@ export default function Reports() {
           </div>
         </div>
 
-        <motion.div className="report-sheet" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
+        <motion.div className="ui-card report-sheet" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
           <div className="report-head">
             <div className="logo" />
             <div>
@@ -104,7 +104,7 @@ export default function Reports() {
                 <strong>{c.name}</strong>
                 <span className="report-pct">{pctText(c.percent ?? c.pct)}</span>
               </div>
-              <div className="book-bar"><i style={{ width: `${c.percent ?? c.pct ?? 0}%` }} /></div>
+              <span className="ui-bar"><i style={{ width: `${c.percent ?? c.pct ?? 0}%` }} /></span>
               <span className="bench-hint">{c.detail}</span>
               {c.rows && (
                 <div className="report-rows">

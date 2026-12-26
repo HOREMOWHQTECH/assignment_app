@@ -4,6 +4,7 @@ import Icon from '../components/Icon.jsx'
 import PasswordInput from '../components/PasswordInput.jsx'
 import { useTheme } from '../theme/ThemeContext.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
+import SignOutButton from '../components/SignOutButton.jsx'
 import { api, errorMessage } from '../api/client.js'
 import { COUNTRIES, STATES } from '../data/locations.js'
 import { AUDIENCES, visibleAudiences } from '../data/messages.js'
@@ -21,7 +22,7 @@ const EMPTY_PROFILE = { name: '', email: '', country: '', state: '', chapter: ''
 
 function Section({ title, sub, children }) {
   return (
-    <section className="admin-section">
+    <section className="ui-card ui-form-card admin-section">
       <h2>{title}</h2>
       {sub && <p className="sub">{sub}</p>}
       {children}
@@ -216,8 +217,16 @@ export default function Settings() {
 
   return (
     <AppShell title="Settings">
-      <main>
+      <main className="ui-page settings-main">
         {msg && <p className="bench-hint" style={{ color: 'var(--accent)', marginBottom: 14 }}>{msg}</p>}
+
+        <div className="settings-account">
+          <div className="settings-account-text">
+            <strong>{user?.name || 'Your account'}</strong>
+            {user?.email && <span>{user.email}</span>}
+          </div>
+          <SignOutButton className="btn out settings-signout" />
+        </div>
 
         <Section title="Profile" sub="Update the details you registered with. These appear on your dashboard and reports.">
           <form className="profile-form" onSubmit={saveProfile} noValidate>

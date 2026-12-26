@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api, clearToken, getToken, replayOfflineQueue, setToken as storeToken } from '../api/client.js'
+import { clearAccountStorage } from '../lib/sessionCleanup.js'
 
 const AuthContext = createContext(null)
 let meRequest = null
@@ -103,6 +104,11 @@ export function AuthProvider({ children }) {
       navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_CACHES' })
     } catch { /* ignore */ }
     clearToken()
+    // Session + account cache on this device: offline queue, saved
+    // reading positions/highlights and any other account keys. Device
+    // preferences (theme, reader font) are kept — see sessionCleanup.
+    clearAccountStorage(window.localStorage)
+    clearAccountStorage(window.sessionStorage)
     setTokenState(null)
     setUser(null)
     queryClient.clear()

@@ -98,11 +98,11 @@ export function useBookCovers(books) {
 
 // Cleaned structured blocks (backend/lib/book-text-cleaner.js output),
 // stored on the Book document. Null until a book has been cleaned.
-export function useBookContent(bookId) {
+export function useBookContent(bookId, { enabled = true } = {}) {
   return useQuery({
     queryKey: ['books', bookId, 'content'],
     queryFn: async () => (await api(`/books/${enc(bookId)}/content`)),
-    enabled: Boolean(bookId),
+    enabled: Boolean(bookId) && enabled,
     staleTime: 30 * 60_000,
     gcTime: 60 * 60_000,
     retry: false,

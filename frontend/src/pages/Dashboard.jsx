@@ -7,7 +7,7 @@ import { useDashboard } from '../api/dashboard.js'
 import { errorMessage } from '../api/client.js'
 import { useTheme } from '../theme/ThemeContext.jsx'
 import { goalPointsText, pctTextOneDecimal, withSuffix } from '../lib/format.js'
-import { assignmentStatusText } from '../lib/conferenceKpi.js'
+import { conferenceDaysLeftText } from '../lib/conferenceKpi.js'
 
 // Reference order: Women first only when the backend includes it
 // (female/admin accounts); men never receive it.
@@ -149,14 +149,13 @@ export default function Dashboard() {
                 <section className="dash-main-block" aria-label="Conferences">
                   <h2 className="dash-main-title">Conferences</h2>
                   <div className="dash-main-card">
-                    {conferences.map((conference) => (
-                      <button
+                    {conferences.map((conference) => {
+                      const daysLeft = conferenceDaysLeftText(conference)
+                      return (
+                      <article
                         key={conference.key}
-                        type="button"
-                        className={`dash-main-conf${selection === conference.key ? ' selected' : ''}`}
-                        aria-pressed={selection === conference.key}
-                        aria-label={`${conference.label}, ${pctTextOneDecimal(conference.percent)}`}
-                        onClick={() => setSelection(conference.key)}
+                        className="dash-main-conf"
+                        aria-label={`${conference.label}, ${pctTextOneDecimal(conference.percent)}${daysLeft ? `, ${daysLeft}` : ''}`}
                       >
                         <span className="dash-main-tile">
                           <Icon name={CONFERENCE_ICONS[conference.key] || 'users'} />
@@ -169,9 +168,13 @@ export default function Dashboard() {
                           <span className="dash-main-track" aria-hidden="true">
                             <i style={{ width: `${clampPercent(conference.percent)}%` }} />
                           </span>
+                          {daysLeft && (
+                            <span className="dash-main-conf-days">{daysLeft}</span>
+                          )}
                         </span>
-                      </button>
-                    ))}
+                      </article>
+                      )
+                    })}
                     {!conferences.length && (
                       <p className="dash-main-empty">No conferences available yet.</p>
                     )}
@@ -182,15 +185,21 @@ export default function Dashboard() {
                   <h2 className="dash-main-title">Assignments</h2>
                   <div className="dash-main-card">
                     {assignments.map((assignment) => {
-                      const status = assignmentStatusText(assignment.logged, assignment.percent)
+                      const status = assignment.logged ? 'Logged' : 'Not logged'
+                      const hasPercent = assignment.percent !== null
+                        && assignment.percent !== undefined
+                        && Number.isFinite(Number(assignment.percent))
                       return (
                         <div key={assignment.key} className="dash-main-assign">
                           <span className="dash-main-tile">
                             <Icon name={assignment.icon} />
                           </span>
                           <span className="dash-main-assign-label">{assignment.label}</span>
-                          {status === 'Not logged' && (
-                            <span className="dash-main-assign-status">{status}</span>
+                          <span className="dash-main-assign-status">{status}</span>
+                          {hasPercent && (
+                            <strong className="dash-main-assign-percent">
+                              {pctTextOneDecimal(assignment.percent)}
+                            </strong>
                           )}
                           <Link
                             className="dash-main-assign-add"

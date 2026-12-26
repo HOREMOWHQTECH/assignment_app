@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import Icon from './Icon.jsx'
 import { useAppSettings } from '../api/settings.js'
 import { useAuth } from '../auth/AuthContext.jsx'
+import SignOutButton from './SignOutButton.jsx'
 
 const LINKS = [
   { to: '/', icon: 'grid', label: 'Dashboard', end: true },
@@ -17,7 +18,7 @@ const LINKS = [
   { to: '/overseer', icon: 'users', label: 'Overseer Monitoring', overseerOnly: true },
 ]
 
-export default function Sidebar({ collapsed, onToggle }) {
+export default function Sidebar({ collapsed, onToggle, onNavigate }) {
   const { settings } = useAppSettings()
   const { user } = useAuth()
   const links = LINKS.filter((l) => {
@@ -51,13 +52,16 @@ export default function Sidebar({ collapsed, onToggle }) {
             to={link.to}
             end={link.end}
             title={link.label}
-            onClick={() => { if (window.innerWidth <= 900) onToggle() }}
+            onClick={() => { if (window.innerWidth <= 1179) onNavigate?.() }}
           >
             <Icon name={link.icon} />
             <span className="nav-label">{link.label}</span>
           </NavLink>
         ))}
       </nav>
+      <div className="side-foot">
+        <SignOutButton className="side-signout" onBeforeSignOut={onNavigate} />
+      </div>
       <motion.button
         className="voice"
         type="button"

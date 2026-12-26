@@ -8,7 +8,7 @@ import {
   useBibleProgress,
 } from '../api/bibleStudy.js'
 import { useReportSummary } from '../api/reports.js'
-import { ConferenceKpiGrid, componentKpiRows } from '../components/ConferenceKpi.jsx'
+import { ConferenceKpiCard, componentKpiRows } from '../components/ConferenceKpi.jsx'
 import { bookPercent, doneCount, isBookComplete } from '../lib/bible.js'
 
 const TABS = [
@@ -23,27 +23,27 @@ function BookRow({ book, chapters, scope, onCycle, onToggleComplete }) {
   const complete = isBookComplete(book, chapters)
 
   return (
-    <div className={`bs-book${open ? ' open' : ''}${complete ? ' complete' : ''}`}>
-      <div className="bs-book-row">
+    <div className={`tracker-book${open ? ' open' : ''}${complete ? ' complete' : ''}`}>
+      <div className="tracker-book-row">
         <button
-          className="bs-book-head"
+          className="tracker-book-head"
           type="button"
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
+          aria-label={`${book.name}, ${done} of ${book.chapters} chapters, ${pct}%`}
         >
-          <span className="bs-book-text">
-            <span className="bs-book-name">{book.name}</span>
-            <span className="bs-book-meta">
-              {done}/{book.chapters} chapters · {pct}%
+          <span className="tracker-book-text">
+            <span className="tracker-book-name">
+              {book.name}
+              <Icon name="chevD" className="i tracker-chev" />
+            </span>
+            <span className="tracker-book-meta">
+              {done}/{book.chapters} chapters
             </span>
           </span>
-          <span className="bs-book-bar" aria-hidden="true">
-            <i style={{ width: `${pct}%` }} />
-          </span>
-          <Icon name="chevD" className="i bs-chev" />
         </button>
         <button
-          className={`bs-book-toggle${complete ? ' on' : ''}`}
+          className={`ui-check${complete ? ' on' : ''}`}
           type="button"
           aria-pressed={complete}
           aria-label={
@@ -51,10 +51,10 @@ function BookRow({ book, chapters, scope, onCycle, onToggleComplete }) {
               ? `Unmark ${book.name} (${scope})`
               : `Mark ${book.name} completed (${scope})`
           }
+          title={complete ? 'Unmark book' : 'Mark book complete'}
           onClick={() => onToggleComplete(book.name, !complete, scope)}
         >
           <Icon name="check" />
-          {complete ? 'Unmark' : 'Mark complete'}
         </button>
       </div>
       <AnimatePresence initial={false}>
@@ -143,21 +143,21 @@ export default function BibleStudy() {
 
   return (
     <AppShell title="Bible Study Tracker">
-      <main>
-        <ConferenceKpiGrid
+      <main className="ui-page tracker-main">
+        <ConferenceKpiCard
           rows={kpiRows}
-          unit="chapters"
+          unit=""
           ariaLabel="Conference Bible reading targets"
           loading={reportLoading && !kpiRows.length}
         />
         {showCommentary && commentaryNote && scope === 'commentary' && (
-          <p className="dash-note">{commentaryNote}</p>
+          <p className="ui-note-line">{commentaryNote}</p>
         )}
-        {audioNote && <p className="dash-note">{audioNote}</p>}
+        {audioNote && <p className="ui-note-line">{audioNote}</p>}
 
         <div className="bs-filters">
         {showCommentary && (
-          <div className="bs-tabs" role="tablist" aria-label="Progress scope">
+          <div className="ui-segmented tracker-scope" role="tablist" aria-label="Progress scope">
             {[
               { key: 'bible', label: 'Bible' },
               { key: 'commentary', label: 'Commentary' },
@@ -175,7 +175,7 @@ export default function BibleStudy() {
             ))}
           </div>
         )}
-          <div className="bs-tabs" role="tablist" aria-label="Book list">
+          <div className="ui-segmented tracker-tabs" role="tablist" aria-label="Book list">
             {TABS.map((t) => (
               <button
                 key={t.key}
@@ -189,11 +189,11 @@ export default function BibleStudy() {
               </button>
             ))}
           </div>
-          <label className="bs-search">
+          <label className="ui-search tracker-search">
             <Icon name="search" />
             <input
               type="search"
-              placeholder="Search books…"
+              placeholder="Search books"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               aria-label="Search books"
@@ -201,7 +201,7 @@ export default function BibleStudy() {
           </label>
         </div>
 
-        <div className="bs-list">
+        <section className="ui-card tracker-card" aria-label="Bible books">
           {filtered.map((book) => (
             <BookRow
               key={book.name}
@@ -213,11 +213,11 @@ export default function BibleStudy() {
             />
           ))}
           {filtered.length === 0 && (
-            <p className="dash-empty">
+            <p className="ui-note">
               {books.length ? 'No books match your search.' : 'Loading books…'}
             </p>
           )}
-        </div>
+        </section>
       </main>
     </AppShell>
   )

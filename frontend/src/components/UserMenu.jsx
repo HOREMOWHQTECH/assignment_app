@@ -1,29 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import Icon from './Icon.jsx'
 import { useAuth } from '../auth/AuthContext.jsx'
+import SignOutButton from './SignOutButton.jsx'
 
 export default function UserMenu() {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
-  const navigate = useNavigate()
-  const { user, logout } = useAuth()
+  const { user } = useAuth()
 
   useEffect(() => {
     if (!open) return
     const onClick = (e) => {
       if (ref.current && !ref.current.contains(e.target)) setOpen(false)
     }
+    const onKeyDown = (e) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', onClick)
-    return () => document.removeEventListener('mousedown', onClick)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onClick)
+      document.removeEventListener('keydown', onKeyDown)
+    }
   }, [open])
 
-  const handleLogout = async () => {
-    setOpen(false)
-    await logout()
-    navigate('/login')
-  }
 
   return (
     <div className="user-menu" ref={ref}>
@@ -55,10 +55,7 @@ export default function UserMenu() {
                 Admin
               </Link>
             )}
-            <button className="um-item danger" type="button" onClick={handleLogout}>
-              <Icon name="logout" />
-              Log out
-            </button>
+            <SignOutButton className="um-item danger" onBeforeSignOut={() => setOpen(false)} />
           </motion.div>
         )}
       </AnimatePresence>

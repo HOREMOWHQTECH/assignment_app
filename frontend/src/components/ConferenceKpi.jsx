@@ -26,7 +26,7 @@ export function ConferenceKpiGrid({ rows, unit, ariaLabel, loading = false }) {
               <strong>{pctText(row.percent)}</strong>
             </span>
             <span className="kpi-card-count">
-              {row.logged}/{row.target} {unit}
+              {row.logged}/{row.target}{unit ? ` ${unit}` : ''}
             </span>
             {row.detail && <span className="kpi-card-detail">{row.detail}</span>}
             <span className="dash-track" aria-hidden="true">
@@ -46,3 +46,45 @@ export function ConferenceKpiGrid({ rows, unit, ariaLabel, loading = false }) {
   )
 }
 
+
+/**
+ * Reference KPI card (Books.pdf / Tracker.pdf): ONE white card, one row
+ * per conference — name + green % on top, progress bar, then
+ * "x/y unit" (or range · x/y) left and "N left" / "Target met" right.
+ * Rows are real API rows (backend gender-filtered).
+ */
+export function ConferenceKpiCard({ rows, unit, ariaLabel, loading = false }) {
+  if (!rows?.length) {
+    return loading ? (
+      <section className="ui-card kpi-ref-card" aria-label={ariaLabel}>
+        <p className="ui-note" role="status">Loading targets…</p>
+      </section>
+    ) : null
+  }
+  return (
+    <section className="ui-card kpi-ref-card" aria-label={ariaLabel}>
+      {rows.map((row) => {
+        const done = row.target > 0 && row.remaining === 0
+        const pct = Math.min(100, Math.max(0, Number(row.percent) || 0))
+        return (
+          <div key={row.key} className="kpi-ref-row">
+            <div className="kpi-ref-top">
+              <span>{row.label}</span>
+              <strong>{pctText(row.percent)}</strong>
+            </div>
+            <span className="ui-bar" aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>
+            <div className="kpi-ref-foot">
+              <span>
+                {row.detail ? `${row.detail} · ` : ''}
+                {row.logged}/{row.target}{unit ? ` ${unit}` : ''}
+              </span>
+              <span>
+                {row.target <= 0 ? 'No target set' : done ? 'Target met' : `${row.remaining} left`}
+              </span>
+            </div>
+          </div>
+        )
+      })}
+    </section>
+  )
+}

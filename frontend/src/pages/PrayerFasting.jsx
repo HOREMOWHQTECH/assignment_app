@@ -85,17 +85,21 @@ function KpiRow({ label, logged, target, remaining, percent, format }) {
     <div className="conf-kpi-row">
       <div className="conf-kpi-line">
         <span>{label}</span>
-        <strong>
-          {format(logged)}{target > 0 ? ` / ${format(target)}` : ''}
-          {target > 0 && <em>{format(remaining)} left</em>}
-        </strong>
+        <strong>{target > 0 ? pctText(percent) : 'No target set'}</strong>
       </div>
-      <div className="book-bar" aria-hidden="true">
+      <span className="ui-bar" aria-hidden="true">
         <i style={{ width: `${Math.min(100, Math.max(0, percent ?? 0))}%` }} />
-      </div>
-      <span className="bench-hint">
-        {target > 0 ? `${pctText(percent)} of Admin target` : 'No Admin target set'}
       </span>
+      <div className="kpi-ref-foot">
+        <span>{format(logged)}{target > 0 ? ` / ${format(target)}` : ''}</span>
+        <span>
+          {target <= 0
+            ? 'No Admin target set'
+            : remaining > 0
+              ? `${format(remaining)} left`
+              : 'Target met'}
+        </span>
+      </div>
     </div>
   )
 }
@@ -105,12 +109,12 @@ function KpiRow({ label, logged, target, remaining, percent, format }) {
 function ConferenceCard({ conference }) {
   const prayer = conference.components?.find((c) => c.key === 'prayers')
   const fasting = conference.components?.find((c) => c.key === 'fasting')
-  const percent = prayer?.percent ?? conference.percent
+  const percent = conference.percent ?? prayer?.percent
   return (
-    <article className={`conf-kpi-card${percent >= 100 ? ' done' : ''}`}>
-      <div className="conf-kpi-head">
-        <h2>{conference.label}</h2>
-        <span className="bench-count">{pctText(percent)}</span>
+    <article className={`kpi-ref-row${percent >= 100 ? ' done' : ''}`}>
+      <div className="kpi-ref-top">
+        <span>{conference.label}</span>
+        <strong>{pctText(percent)}</strong>
       </div>
       {prayer && (
         <KpiRow
@@ -294,7 +298,7 @@ export default function PrayerFasting() {
 
   return (
     <AppShell title="Prayer & Fasting">
-      <main>
+      <main className="ui-page">
         <div className="bs-head">
           <div className="bs-stats">
             <span className="bs-stat"><Icon name="flame" />{fmtDuration(totalSeconds)} prayed</span>
@@ -304,22 +308,26 @@ export default function PrayerFasting() {
         </div>
 
         {(() => {
-          const visibleKeys = new Set(audiences.map((a) => a.key))
+          const showWomen = user?.role === 'admin' || user?.gender === 'female'
+          const order = ['women', 'ministries', 'youth', 'general']
           const conferences = (Array.isArray(report?.conferences) && report.conferences.length > 0
             ? report.conferences
             : report?.conference ? [report.conference] : []
-          ).filter((c) => visibleKeys.has(c.key))
+          )
+            .filter((c) => showWomen || c.key !== 'women')
+            .slice()
+            .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
           return conferences.length > 0 && (
-            <div className="conf-kpi-grid">
+            <section className="ui-card kpi-ref-card" aria-label="Conference prayer and fasting targets">
               {conferences.map((c) => <ConferenceCard key={c.key} conference={c} />)}
-            </div>
+            </section>
           )
         })()}
 
         {error && <p className="form-error">{error}</p>}
         {fastsError && <p className="form-error">{errorMessage(fastsError)}</p>}
 
-        <section className="admin-section" style={{ marginTop: 16 }}>
+        <section className="ui-card ui-form-card admin-section">
           <h2>Fasting this month</h2>
           <div className="bench-grid">
             <div className={`bench-card${fastTarget > 0 && fastPct >= 100 ? ' done' : ''}`}>
@@ -346,9 +354,9 @@ export default function PrayerFasting() {
           ) : monthFasts.length === 0 ? (
             <p style={{ color: 'var(--muted)', marginTop: 10 }}>No fasts logged this month yet.</p>
           ) : (
-            <div className="msg-list" style={{ marginTop: 10 }}>
+            <div className="ui-list-card msg-list">
               {monthFasts.map((entry) => (
-                <div key={entry.id} className="msg-card">
+                <div key={entry.id} className="ui-row msg-card">
                   <div className="msg-info">
                     <strong>Fast completed</strong>
                     <span>{fmtDate(entry.date)}</span>
@@ -368,7 +376,7 @@ export default function PrayerFasting() {
         </section>
 
         <div className="prayer-grid">
-          <section className="admin-section prayer-timer-card">
+          <section className="ui-card ui-form-card admin-section prayer-timer-card">
             <h2>Prayer timer</h2>
             <div className="timer-display">{fmtClock(seconds)}</div>
             <div className="timer-controls">
@@ -387,7 +395,7 @@ export default function PrayerFasting() {
             </div>
           </section>
 
-          <section className="admin-section">
+          <section className="ui-card ui-form-card admin-section">
             <h2>Log manually</h2>
             <form className="msg-form" onSubmit={submitManual}>
               <input type="number" min="0" step="1" placeholder="Hours" value={manual.hours} onChange={(e) => setManual((f) => ({ ...f, hours: e.target.value }))} style={{ maxWidth: 110 }} />
@@ -405,9 +413,9 @@ export default function PrayerFasting() {
           </section>
         </div>
 
-        <div className="msg-list">
+        <section className="ui-card ui-list-card msg-list" aria-label="Prayer sessions">
           {sessions.map((s, i) => (
-            <motion.div key={s.id} className="msg-card" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03, duration: 0.3 }}>
+            <motion.div key={s.id} className="ui-row msg-card" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03, duration: 0.3 }}>
               <div className="msg-info">
                 <strong>{fmtClock(secondsOf(s))} of prayer</strong>
                 <span>{fmtDate(s.date)}</span>
@@ -425,7 +433,7 @@ export default function PrayerFasting() {
           {sessions.length === 0 && (
             <p style={{ color: 'var(--muted)', textAlign: 'center', padding: '32px 0' }}>No prayer time logged yet — start the timer or add time manually.</p>
           )}
-        </div>
+        </section>
       </main>
     </AppShell>
   )

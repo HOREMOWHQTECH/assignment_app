@@ -28,3 +28,23 @@ export function assignmentStatusText(logged, percent) {
   if (percent === null || percent === undefined) return 'Logged'
   return `${Math.min(100, Math.max(0, percent))}%`
 }
+
+// Days left to a conference start date (real Admin date from the
+// API). Empty when no date is known — never invented.
+export function conferenceDaysLeftText(conference, now = new Date()) {
+  const raw = conference?.startDate || conference?.date || conference?.startsAt
+  if (!raw) return ''
+  const start = new Date(`${String(raw).slice(0, 10)}T00:00:00`)
+  if (Number.isNaN(start.getTime())) return ''
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const days = Math.round((start - today) / 86400000)
+  if (days > 1) return `${days} days left`
+  if (days === 1) return '1 day left'
+  if (days === 0) return 'Starts today'
+  const endRaw = conference?.endDate
+  if (endRaw) {
+    const end = new Date(`${String(endRaw).slice(0, 10)}T00:00:00`)
+    if (!Number.isNaN(end.getTime()) && today <= end) return 'Happening now'
+  }
+  return 'Ended'
+}

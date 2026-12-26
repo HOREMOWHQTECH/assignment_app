@@ -1,6 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext.jsx'
-import InstallPrompt from './components/InstallPrompt.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import BibleStudy from './pages/BibleStudy.jsx'
 import Books from './pages/Books.jsx'
@@ -111,7 +110,6 @@ export default function App() {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
-    <InstallPrompt />
     </>
   )
 }

@@ -22,7 +22,7 @@ function ChallengeCard({ challenge, badge, index = 0, onCheckIn, checking }) {
 
   return (
     <motion.section
-      className={`card ch-card ${challenge.kind}${challenge.done ? ' done' : ''}`}
+      className={`ui-row ch-row ${challenge.kind}${challenge.done ? ' done' : ''}`}
       initial={{ opacity: 0, y: 24, scale: 0.97 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: 0.1 + index * 0.12 }}
@@ -95,7 +95,7 @@ export default function Challenges() {
 
   return (
     <AppShell title="Challenges">
-      <main>
+      <main className="ui-page">
         <div className="bs-head">
           <div className="bs-stats">
             <span className="bs-stat"><Icon name="flame" />{data?.streak ?? 0} day streak</span>
@@ -106,13 +106,13 @@ export default function Challenges() {
         {error && <div className="auth-err">{errorMessage(error)}</div>}
 
         {isLoading || !data ? (
-          <div className="ch-grid">
-            <div className="card ch-card"><div className="sk sk-line" style={{ width: '40%' }} /><div className="sk sk-line" /><div className="sk sk-line" style={{ width: '80%' }} /></div>
-            <div className="card ch-card"><div className="sk sk-line" style={{ width: '40%' }} /><div className="sk sk-line" /><div className="sk sk-line" style={{ width: '80%' }} /></div>
-          </div>
+          <section className="ui-card ui-list-card ch-list" aria-label="Loading challenges">
+            <div className="ui-row ch-row"><div className="sk sk-line" style={{ width: '40%' }} /><div className="sk sk-line" /><div className="sk sk-line" style={{ width: '80%' }} /></div>
+            <div className="ui-row ch-row"><div className="sk sk-line" style={{ width: '40%' }} /><div className="sk sk-line" /><div className="sk sk-line" style={{ width: '80%' }} /></div>
+          </section>
         ) : (
           <>
-            <div className="ch-grid">
+            <section className="ui-card ui-list-card ch-list" aria-label="Challenges">
               <ChallengeCard
                 challenge={data.daily}
                 badge="Daily Challenge"
@@ -127,10 +127,10 @@ export default function Challenges() {
                 checking={checkIn.isPending}
                 onCheckIn={(kind) => checkIn.mutate(kind)}
               />
-            </div>
+            </section>
 
             <motion.section
-              className="card ch-history"
+              className="ui-card ui-form-card ch-history"
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.45, ease: 'easeOut', delay: 0.35 }}

@@ -5,10 +5,21 @@ import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { api, apiPdf, errorMessage, getToken } from '../api/client.js'
 import { useSpeechReader } from '../hooks/useSpeechReader.js'
 import SpeechBar from './SpeechBar.jsx'
+import Icon from './Icon.jsx'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc
 
 const MAX_RENDER_WIDTH = 2400
+
+// In-memory only cache of whole-file downloads (never persisted: these are
+// protected PDFs). Reopening or retrying a book in the same session reuses
+// the bytes instead of downloading again. Capped to the last few books.
+const bufferCache = new Map()
+function cacheBuffer(endpoint, buffer) {
+  bufferCache.delete(endpoint)
+  bufferCache.set(endpoint, buffer)
+  while (bufferCache.size > 3) bufferCache.delete(bufferCache.keys().next().value)
+}
 
 function clamp(n, min, max) {
   return Math.max(min, Math.min(max, n))
@@ -52,6 +63,14 @@ export default function PdfImageReader({
   const [rendering, setRendering] = useState(false)
   const [downloadProgress, setDownloadProgress] = useState(0)
   const [loadAttempt, setLoadAttempt] = useState(0)
+  // Non-blocking problems (stalled download, a page that failed to render,
+  // a failed reload) show as a banner above the page — they must never
+  // replace or squeeze the page being read.
+  const [stalled, setStalled] = useState(false)
+  const [bannerError, setBannerError] = useState('')
+  const [docVersion, setDocVersion] = useState(0)
+  const pageRef = useRef(page)
+  pageRef.current = page
 
   const onPageChangeRef = useRef(onPageChange)
   onPageChangeRef.current = onPageChange
@@ -73,7 +92,7 @@ export default function PdfImageReader({
   useEffect(() => {
     const el = wrapRef.current
     if (!el || typeof ResizeObserver === 'undefined') return undefined
-    const measure = () => setContainerWidth(Math.max(280, el.clientWidth - (focusMode ? 0 : 24)))
+    const measure = () => setContainerWidth(Math.max(0, el.clientWidth - (focusMode ? 0 : 20)))
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(el)
@@ -81,93 +100,137 @@ export default function PdfImageReader({
   }, [focusMode, status])
 
   // Load the protected PDF into memory (no downloadable URL is created).
+  // A retry keeps the current document/page on screen until the new one
+  // is ready, and resumes at the page being read — never back at page 1.
   useEffect(() => {
     let active = true
     const controller = new AbortController()
-    setStatus('loading')
-    setError('')
-    setTotalPages(0)
-    setPageSize(null)
-    clearImage()
-
+    const hadDoc = Boolean(docRef.current)
+    if (!hadDoc) {
+      setStatus('loading')
+      setError('')
+      setTotalPages(0)
+      setPageSize(null)
+      clearImage()
+    }
+    setBannerError('')
+    setStalled(false)
     setDownloadProgress(0)
     let lastProgressAt = Date.now()
-    // Watchdog: a stalled download (e.g. cold backend) must surface a
-    // retryable error instead of an endless "Opening…" spinner.
+    let lastFraction = -1
+    const noteProgress = (fraction) => {
+      // Only real forward progress resets the stall clock — a progress
+      // callback repeating the same byte count is still a stall.
+      if (fraction !== undefined && fraction > lastFraction) {
+        lastFraction = fraction
+        lastProgressAt = Date.now()
+        if (active) setStalled(false)
+      }
+      if (active && fraction !== undefined) setDownloadProgress(fraction)
+    }
+    // Watchdog: only while NO document is open yet. It must never fire
+    // over a page already being read (the old version did, 90s after a
+    // successful open, covering the page with a "download stalled" box).
+    // 20s without progress = stalled banner with Retry (download keeps
+    // trying); 90s = give up into the retryable error state.
     const watchdog = setInterval(() => {
-      if (!active) return
-      if (Date.now() - lastProgressAt > 90_000) {
+      if (!active || docRef.current) return
+      const idleMs = Date.now() - lastProgressAt
+      if (idleMs > 90_000) {
+        clearInterval(watchdog)
         controller.abort()
+        setStalled(false)
         setError('The download stalled. Check your connection and try again.')
         setStatus('error')
+      } else if (idleMs > 20_000) {
+        setStalled(true)
       }
     }, 5_000)
 
     ;(async () => {
       try {
-        // Industry-standard loading (as in Mozilla's viewer / Acrobat web):
-        // stream the PDF by byte ranges and render the first page as soon
-        // as its bytes arrive instead of downloading the whole file first.
-        // Falls back to a full in-memory download if range loading fails.
         let doc = null
-        try {
-          const token = getToken()
-          const loadingTask = pdfjsLib.getDocument({
-            url: `${API_BASE_URL}${fileEndpoint}`,
-            httpHeaders: token ? { Authorization: `Bearer ${token}` } : undefined,
-            disableAutoFetch: true,
-            rangeChunkSize: 1024 * 1024,
-          })
-          loadingTask.onProgress = ({ loaded, total }) => {
-            lastProgressAt = Date.now()
-            if (active && total > 0) setDownloadProgress(Math.min(1, loaded / total))
-          }
-          // Bound the range attempt: if the first chunk doesn't arrive
-          // promptly (cold backend, range/CORS hiccup), destroy it and
-          // fall through to the whole-file download below.
-          let rangeTimer = null
-          const rangeTimeout = new Promise((_, reject) => {
-            rangeTimer = setTimeout(() => reject(new Error('range timeout')), 45_000)
-          })
+        const cached = bufferCache.get(fileEndpoint)
+        if (cached) {
+          noteProgress(1)
+          doc = await pdfjsLib.getDocument({ data: cached.slice() }).promise
+        } else {
+          // Industry-standard loading (as in Mozilla's viewer / Acrobat web):
+          // stream the PDF by byte ranges and render the first page as soon
+          // as its bytes arrive instead of downloading the whole file first.
+          // Falls back to a full in-memory download if range loading fails.
           try {
-            doc = await Promise.race([loadingTask.promise, rangeTimeout])
-          } catch (rangeErr) {
-            try { loadingTask.destroy() } catch { /* already gone */ }
-            throw rangeErr
-          } finally {
-            clearTimeout(rangeTimer)
+            const token = getToken()
+            const loadingTask = pdfjsLib.getDocument({
+              url: `${API_BASE_URL}${fileEndpoint}`,
+              httpHeaders: token ? { Authorization: `Bearer ${token}` } : undefined,
+              disableAutoFetch: true,
+              rangeChunkSize: 1024 * 1024,
+            })
+            loadingTask.onProgress = ({ loaded, total }) => {
+              noteProgress(total > 0 ? Math.min(1, loaded / total) : undefined)
+            }
+            // Bound the range attempt: if the first chunk doesn't arrive
+            // promptly (cold backend, range/CORS hiccup), destroy it and
+            // fall through to the whole-file download below.
+            let rangeTimer = null
+            const rangeTimeout = new Promise((_, reject) => {
+              rangeTimer = setTimeout(() => reject(new Error('range timeout')), 45_000)
+            })
+            try {
+              doc = await Promise.race([loadingTask.promise, rangeTimeout])
+            } catch (rangeErr) {
+              try { loadingTask.destroy() } catch { /* already gone */ }
+              throw rangeErr
+            } finally {
+              clearTimeout(rangeTimer)
+            }
+            noteProgress(1)
+          } catch (rangeError) {
+            if (!active) throw rangeError
+            lastProgressAt = Date.now()
+            const buffer = await apiPdf(fileEndpoint, {
+              signal: controller.signal,
+              onProgress: (fraction) => noteProgress(fraction),
+            })
+            const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer)
+            cacheBuffer(fileEndpoint, bytes)
+            doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise
           }
-          if (active) setDownloadProgress(1)
-        } catch (rangeError) {
-          if (!active) throw rangeError
-          lastProgressAt = Date.now()
-          const buffer = await apiPdf(fileEndpoint, {
-            signal: controller.signal,
-            onProgress: (fraction) => {
-              lastProgressAt = Date.now()
-              if (active) setDownloadProgress(fraction)
-            },
-          })
-          const data = buffer instanceof Uint8Array ? buffer.slice() : new Uint8Array(buffer.slice(0))
-          doc = await pdfjsLib.getDocument({ data }).promise
         }
         if (!active) {
           doc.destroy()
           return
         }
+        const previousDoc = docRef.current
         docRef.current = doc
+        if (previousDoc && previousDoc !== doc) {
+          try { previousDoc.destroy() } catch { /* already gone */ }
+        }
+        clearInterval(watchdog)
+        setStalled(false)
+        setBannerError('')
         setTotalPages(doc.numPages)
-        const start = clamp(Number(initialPageRef.current) || 1, 1, doc.numPages)
+        // Resume where the reader is (retry) or the saved page (first open).
+        const start = clamp(Number(pageRef.current) || Number(initialPageRef.current) || 1, 1, doc.numPages)
         const firstPage = await doc.getPage(start)
         if (!active) return
         const viewport = firstPage.getViewport({ scale: 1 })
         setPageSize({ width: viewport.width, height: viewport.height })
         setPage(start)
         setStatus('ready')
+        setDocVersion((v) => v + 1)
       } catch (err) {
         if (!active || err?.name === 'AbortError') return
-        setError(errorMessage(err))
-        setStatus('error')
+        setStalled(false)
+        if (docRef.current) {
+          // Reload failed but the open book still works: banner, not a wall.
+          setBannerError('Could not reload this book. You can keep reading, or try again.')
+          setStatus('ready')
+        } else {
+          setError(errorMessage(err))
+          setStatus('error')
+        }
       }
     })()
 
@@ -175,16 +238,23 @@ export default function PdfImageReader({
       active = false
       clearInterval(watchdog)
       controller.abort()
-      try { renderTaskRef.current?.cancel() } catch { /* already done */ }
-      docRef.current?.destroy()
-      docRef.current = null
+      // The open document is deliberately NOT destroyed here: a retry
+      // keeps reading it until its replacement is ready. Unmount cleanup
+      // below destroys it.
     }
     // initialPage is intentionally only applied on (re)load of a document.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fileEndpoint, loadAttempt])
 
+  // Destroy the document only when the reader unmounts.
+  useEffect(() => () => {
+    try { renderTaskRef.current?.cancel() } catch { /* already done */ }
+    docRef.current?.destroy()
+    docRef.current = null
+  }, [])
+
   const fitScale = pageSize && containerWidth
-    ? clamp(containerWidth / pageSize.width, 0.4, 3)
+    ? clamp(containerWidth / pageSize.width, 0.2, 3)
     : 1
   const effectiveScale = zoom == null ? fitScale : zoom
 
@@ -238,7 +308,7 @@ export default function PdfImageReader({
         }
       } catch (err) {
         if (active && err?.name !== 'RenderingCancelledException') {
-          setError(err?.message || 'Could not render this page.')
+          setBannerError('This page could not be shown. Try again, or turn to another page.')
         }
       } finally {
         if (active) setRendering(false)
@@ -249,7 +319,7 @@ export default function PdfImageReader({
       active = false
       try { renderTaskRef.current?.cancel() } catch { /* already done */ }
     }
-  }, [effectiveScale, fileEndpoint, page, status])
+  }, [docVersion, effectiveScale, fileEndpoint, page, status])
 
   // Revoke the last page image on unmount.
   useEffect(() => () => {
@@ -423,21 +493,9 @@ export default function PdfImageReader({
       onCopy={blockSave}
       onKeyDownCapture={onKeyDownCapture}
       aria-label={`Reading ${title}`}
-      style={{
-        position: focusMode ? 'fixed' : 'relative',
-        inset: focusMode ? 0 : undefined,
-        zIndex: focusMode ? 100 : undefined,
-        height: focusMode ? '100dvh' : undefined,
-        border: focusMode ? 0 : '1px solid var(--line)',
-        borderRadius: focusMode ? 0 : 18,
-        overflow: 'hidden',
-        background: '#ece8df',
-        minHeight: focusMode ? 0 : 'calc(100dvh - 90px)',
-        display: 'flex',
-        flexDirection: 'column',
-        userSelect: 'none',
-        WebkitUserSelect: 'none',
-      }}
+      style={focusMode ? {
+        position: 'fixed', inset: 0, zIndex: 100, height: '100dvh',
+      } : undefined}
     >
       {focusMode && onToggleFocusMode && (
         <button type="button" onClick={onToggleFocusMode} className="focus-exit" aria-label="Exit focus mode" aria-keyshortcuts="Escape" title="Exit focus mode (Esc)">
@@ -445,79 +503,96 @@ export default function PdfImageReader({
         </button>
       )}
 
-      <div className="reader-mobile-chrome" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: focusMode ? 'max(52px, calc(10px + env(safe-area-inset-top))) 12px 10px' : '10px 12px', borderBottom: '1px solid var(--line)', background: 'rgba(248,245,239,0.97)', position: 'sticky', top: 0, zIndex: 2, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button className="btn ghost sm" type="button" onClick={() => goTo(page - 1)} disabled={page <= 1 || status !== 'ready'}>Prev</button>
-          <span className="sub" style={{ margin: 0, minWidth: 90, textAlign: 'center' }}>
-            {totalPages ? `Page ${page} / ${totalPages}` : 'Loading…'}
+      {/* Stalled/failed download: a slim banner above the card with Retry.
+          The page underneath stays readable and full-width. */}
+      {(stalled || bannerError) && (
+        <div className="reader-banner" role={bannerError ? 'alert' : 'status'}>
+          <span>
+            {bannerError || `The download stalled${downloadProgress > 0 && downloadProgress < 1 ? ` at ${Math.round(downloadProgress * 100)}%` : ''}. Check your connection — it is still trying.`}
           </span>
-          <button className="btn ghost sm" type="button" onClick={() => goTo(page + 1)} disabled={status !== 'ready' || (totalPages > 0 && page >= totalPages)}>Next</button>
+          <button className="btn pri sm reader-banner-retry" type="button" onClick={() => setLoadAttempt((n) => n + 1)}>
+            Try again
+          </button>
+          {bannerError && (
+            <button className="btn ghost sm reader-banner-retry" type="button" onClick={() => setBannerError('')} aria-label="Dismiss">
+              Dismiss
+            </button>
+          )}
         </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button className="btn ghost sm" type="button" onClick={() => zoomBy(-0.25)} disabled={status !== 'ready'} aria-label="Zoom out">−</button>
-          <button className="btn ghost sm" type="button" onClick={() => setZoom(null)} disabled={status !== 'ready'}>Fit</button>
-          <button className="btn ghost sm" type="button" onClick={() => zoomBy(0.25)} disabled={status !== 'ready'} aria-label="Zoom in">+</button>
-        </div>
-      </div>
+      )}
 
+      {/* Large rounded page card (reference). */}
       <div
         ref={wrapRef}
-        className={focusMode ? 'reader-focus-mobile-content' : undefined}
+        className={`reader-page-area${focusMode ? ' reader-focus-mobile-content' : ''}`}
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
         onWheel={onWheel}
-        style={{ flex: 1, overflow: 'auto', display: 'flex', justifyContent: 'flex-start', alignItems: 'flex-start', padding: focusMode ? 0 : 12, touchAction: 'pan-x pan-y pinch-zoom', background: '#d9d3c3' }}
       >
-        {status === 'loading' && (
-          <p className="sub" style={{ padding: 32 }}>
-            Opening {title}…{downloadProgress > 0 && downloadProgress < 1 ? ` downloading ${Math.round(downloadProgress * 100)}%` : ''}
-          </p>
+        {status === 'loading' && !imageUrl && (
+          <div className="reader-opening" role="status" aria-live="polite">
+            <span className="reader-opening-icon"><Icon name="book" /></span>
+            <strong>Opening your book</strong>
+            <span
+              className="reader-opening-bar"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(downloadProgress * 100)}
+              aria-label="Downloading book"
+            >
+              <i style={{ width: `${Math.max(4, Math.round(downloadProgress * 100))}%` }} />
+            </span>
+            <span className="reader-opening-pct">
+              {downloadProgress > 0
+                ? `Downloading ${Math.round(downloadProgress * 100)}%`
+                : 'Downloading…'}
+            </span>
+          </div>
         )}
-        {status === 'error' && (
-          <div style={{ padding: 24 }}>
+        {status === 'error' && !imageUrl && (
+          <div className="reader-opening">
+            <span className="reader-opening-icon"><Icon name="book" /></span>
+            <strong>Could not open this book</strong>
             <p className="form-error" role="alert">{error || 'Could not open this document.'}</p>
             <button className="btn pri sm" type="button" onClick={() => setLoadAttempt((n) => n + 1)}>Try again</button>
           </div>
         )}
-        {status === 'ready' && !imageUrl && <p className="sub" style={{ padding: 32 }}>Rendering page…</p>}
+        {status === 'ready' && !imageUrl && (
+          <div className="reader-opening" role="status">
+            <span className="reader-opening-icon"><Icon name="book" /></span>
+            <strong>Opening your book</strong>
+            <span className="reader-opening-pct">Rendering page…</span>
+          </div>
+        )}
         {imageUrl && (
           <img
-            className={focusMode ? 'reader-focus-mobile-page' : undefined}
+            className={`reader-page-img${zoom == null ? ' is-fit' : ' is-zoomed'}${focusMode ? ' reader-focus-mobile-page' : ''}`}
             src={imageUrl}
             alt={`${title} — page ${page}`}
             draggable={false}
             onContextMenu={blockSave}
             onDragStart={blockSave}
             style={{
-              // Fit mode: page as authored, scaled to the viewport.
-              // Zoomed: explicit pixel width (pageSize × scale) so the
-              // container scrolls/pans instead of shrinking it back.
-              display: 'block',
-              marginInline: 'auto',
-              width: zoom == null ? 'auto' : `${displayWidth}px`,
-              height: 'auto',
-              maxWidth: zoom == null ? '100%' : 'none',
-              maxHeight: zoom == null ? `calc(100dvh - ${focusMode ? '225px' : '210px'})` : 'none',
-              objectFit: 'contain',
-              background: '#fff',
-              boxShadow: '0 2px 18px rgba(0,0,0,0.18)',
+              // Fit: exactly the card width (capped on desktop), full page
+              // height below it — no clipped text at the edges.
+              // Zoomed: explicit pixel width so the card scrolls/pans.
+              ...(zoom == null ? {} : { width: `${displayWidth}px` }),
               opacity: rendering ? 0.65 : 1,
-              pointerEvents: 'none',
             }}
           />
         )}
       </div>
 
-      <div className="reader-mobile-chrome" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 14px calc(14px + env(safe-area-inset-bottom))', borderTop: '1px solid var(--line)', background: 'rgba(248,245,239,0.97)', position: 'sticky', bottom: 0, zIndex: 2 }}>
-        <button className="btn out sm" type="button" onClick={() => goTo(page - 1)} disabled={page <= 1 || status !== 'ready'} style={{ minWidth: 110 }}>← Previous</button>
-        <span className="sub" style={{ margin: 0, fontSize: 12 }}>{totalPages ? `${page} / ${totalPages}` : page}</span>
-        <button className="btn pri sm" type="button" onClick={() => goTo(page + 1)} disabled={status !== 'ready' || (totalPages > 0 && page >= totalPages)} style={{ minWidth: 110 }}>Next →</button>
+      <div className="reader-meta" aria-live="polite">
+        <span>{totalPages ? `Page ${page} / ${totalPages}` : ' '}</span>
+        {totalPages > 0 && <span>{Math.round((page / totalPages) * 100)}%</span>}
       </div>
 
       {speechEndpoint && (
-        <div className="reader-mobile-chrome pointer-events-none absolute inset-x-0 bottom-16 z-30 flex justify-center">
-          <div className="pointer-events-auto">
+        <div className="reader-mobile-chrome reader-speech-row">
+          <div>
             <SpeechBar
               speech={speech}
               active={speechActive}
@@ -529,6 +604,19 @@ export default function PdfImageReader({
           </div>
         </div>
       )}
+
+      {/* Bottom controls card (reference): prev / − / Fit / + / next. */}
+      <div className="reader-mobile-chrome reader-controls">
+        <button className="reader-ctl-btn" type="button" onClick={() => goTo(page - 1)} disabled={page <= 1 || status !== 'ready'} aria-label="Previous page">
+          <Icon name="chevL" />
+        </button>
+        <button className="reader-ctl-btn" type="button" onClick={() => zoomBy(-0.25)} disabled={status !== 'ready'} aria-label="Zoom out">−</button>
+        <button className="reader-fit-btn" type="button" onClick={() => setZoom(null)} disabled={status !== 'ready'} aria-pressed={zoom == null}>Fit</button>
+        <button className="reader-ctl-btn" type="button" onClick={() => zoomBy(0.25)} disabled={status !== 'ready'} aria-label="Zoom in">+</button>
+        <button className="reader-ctl-btn" type="button" onClick={() => goTo(page + 1)} disabled={status !== 'ready' || (totalPages > 0 && page >= totalPages)} aria-label="Next page">
+          <Icon name="chevR" />
+        </button>
+      </div>
 
       <style>{`@media print { .pdf-image-reader { display: none !important; } }`}</style>
     </section>

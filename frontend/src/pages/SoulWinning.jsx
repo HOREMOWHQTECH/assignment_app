@@ -9,7 +9,7 @@ import { SOUL_TAGS, SOUL_TAG_LABEL } from '../data/souls.js'
 import { useSouls } from '../api/souls.js'
 import { useReportSummary } from '../api/reports.js'
 import { errorMessage } from '../api/client.js'
-import { ConferenceKpiGrid, componentKpiRows } from '../components/ConferenceKpi.jsx'
+import { ConferenceKpiCard, componentKpiRows } from '../components/ConferenceKpi.jsx'
 
 const LABEL = Object.fromEntries(AUDIENCES.map((a) => [a.key, a.label]))
 
@@ -100,21 +100,21 @@ export default function SoulWinning() {
 
   return (
     <AppShell title="Soul Winning">
-      <main>
+      <main className="ui-page">
         <div className="bs-head">
           <div className="bs-stats">
             <span className="bs-stat"><Icon name="star" />{souls.length} souls</span>
           </div>
         </div>
 
-        <ConferenceKpiGrid
+        <ConferenceKpiCard
           rows={componentKpiRows(report?.conferences, 'souls')}
           unit="souls"
           ariaLabel="Conference soul winning targets"
           loading={!report}
         />
 
-        <form className="msg-form soul-form" onSubmit={submit}>
+        <form className="ui-card ui-form-card msg-form soul-form" onSubmit={submit}>
           <input type="text" placeholder="Full name *" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
           <input type="tel" placeholder="Phone number *" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} />
           <input type="text" placeholder="Address" value={form.address} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} />
@@ -129,7 +129,6 @@ export default function SoulWinning() {
           {editingId && (
             <button className="btn out" type="button" onClick={cancelEdit}>Cancel</button>
           )}
-        </form>
         <div className="tag-picker">
           <span className="tag-picker-label">Events:</span>
           {audiences.map((a) => (
@@ -143,10 +142,11 @@ export default function SoulWinning() {
           onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
           rows={2}
         />
+        </form>
         {error && <p className="form-error">{error}</p>}
 
         <div className="bs-filters">
-          <div className="bs-tabs" role="tablist">
+          <div className="ui-segmented" role="tablist" aria-label="Soul winning events">
             <button type="button" role="tab" aria-selected={event === 'all'} className={event === 'all' ? 'on' : ''} onClick={() => setEvent('all')}>All</button>
             {audiences.map((a) => (
               <button key={a.key} type="button" role="tab" aria-selected={event === a.key} className={event === a.key ? 'on' : ''} onClick={() => setEvent(a.key)}>{a.label}</button>
@@ -154,11 +154,11 @@ export default function SoulWinning() {
           </div>
         </div>
 
-        <div className="msg-list">
+        <section className="ui-card ui-list-card msg-list" aria-label="Souls">
           {list.map((s, i) => (
             <motion.div
               key={s.id}
-              className="msg-card soul-card"
+              className="ui-row msg-card soul-card"
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: i * 0.03, duration: 0.3 }}
@@ -191,7 +191,7 @@ export default function SoulWinning() {
               No souls recorded yet — add the first one above.
             </p>
           )}
-        </div>
+        </section>
       </main>
     </AppShell>
   )

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { assignmentStatusText, componentKpiRows } from '../src/lib/conferenceKpi.js'
+import { assignmentStatusText, componentKpiRows, conferenceDaysLeftText } from '../src/lib/conferenceKpi.js'
 
 const conferences = [
   {
@@ -31,4 +31,14 @@ test('assignmentStatusText: Not logged, then capped percent only', () => {
   assert.equal(assignmentStatusText(3, 50), '50%')
   assert.equal(assignmentStatusText(3, 140), '100%')
   assert.equal(assignmentStatusText(3, null), 'Logged')
+})
+
+test('conferenceDaysLeftText: days to conference date, honest states', () => {
+  const now = new Date(2026, 11, 26)
+  assert.equal(conferenceDaysLeftText({ startDate: '2027-07-20' }, now), '206 days left')
+  assert.equal(conferenceDaysLeftText({ startDate: '2026-12-27' }, now), '1 day left')
+  assert.equal(conferenceDaysLeftText({ startDate: '2026-12-26' }, now), 'Starts today')
+  assert.equal(conferenceDaysLeftText({ startDate: '2026-12-24', endDate: '2026-12-27' }, now), 'Happening now')
+  assert.equal(conferenceDaysLeftText({ startDate: '2026-12-20', endDate: '2026-12-22' }, now), 'Ended')
+  assert.equal(conferenceDaysLeftText({}, now), '')
 })
