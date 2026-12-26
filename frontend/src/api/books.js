@@ -10,11 +10,18 @@ import {
   rollbackOptimistic,
 } from './optimistic.js'
 import { booksDelta } from '../lib/optimistic.js'
+import {
+  isBookCompleted,
+  normalizeBookProgress,
+  normalizeBookProgressMap,
+} from '../lib/bookFilter.js'
 
 export function bookStats(progress, books = []) {
-  const ids = new Set((books || []).map((book) => book.id).filter(Boolean))
+  const ids = new Set(
+    (books || []).map((book) => book.id).filter(Boolean).map(String),
+  )
   let completed = 0
-  for (const id of ids) if (progress[id]?.completed) completed += 1
+  for (const id of ids) if (isBookCompleted(progress[id])) completed += 1
   const total = ids.size
   return {
     completed,
@@ -113,7 +120,11 @@ export function useBookProgress() {
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: PROGRESS_KEY,
-    queryFn: async () => (await api('/books/progress')).progress,
+    // Normalise on the way in: percent 100 without the completed
+    // flag (or the flag without a percent) still shows/counts as
+    // a completed 100% book on every screen.
+    queryFn: async () =>
+      normalizeBookProgressMap((await api('/books/progress')).progress),
   })
 
   const bookTitle = (bookId) => {
@@ -148,7 +159,7 @@ export function useBookProgress() {
     if (patch.page !== undefined) next.page = patch.page
     if (patch.chapter !== undefined) next.chapter = patch.chapter
     next.lastRead = Date.now()
-    const completionChanged = Boolean(before.completed) !== Boolean(next.completed)
+    const completionChanged = isBookCompleted(before) !== isBookCompleted(next)
     const context = await beginOptimistic(
       queryClient,
       [PROGRESS_KEY, ...KPI_PREFIXES],
@@ -171,10 +182,10 @@ export function useBookProgress() {
 
   const settleProgress = (data, variables, context) => {
     if (data?.queued) return
-    if (data && typeof data === 'object' && 'completed' in data) {
+    if (data && typeof data === 'object' && ('completed' in data || 'percent' in data)) {
       queryClient.setQueryData(PROGRESS_KEY, (old) => ({
         ...(old || {}),
-        [variables.bookId]: data,
+        [variables.bookId]: normalizeBookProgress(data),
       }))
     }
     if (context?.completionChanged) invalidateBookCounts(queryClient)

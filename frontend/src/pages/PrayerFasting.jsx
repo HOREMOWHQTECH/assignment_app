@@ -318,7 +318,7 @@ export default function PrayerFasting() {
             .slice()
             .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
           return conferences.length > 0 && (
-            <section className="ui-card kpi-ref-card" aria-label="Conference prayer and fasting targets">
+            <section className="ui-card kpi-ref-card prayer-kpi-card" aria-label="Conference prayer and fasting targets">
               {conferences.map((c) => <ConferenceCard key={c.key} conference={c} />)}
             </section>
           )

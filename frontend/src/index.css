@@ -10,8 +10,10 @@
   --surface: #ffffff;
   --soft: #ffffff;
   --hover: #eef4f0;
-  --line: #c9d6ce;
-  --card-shadow: 0 1px 2px rgba(20, 32, 26, .05), 0 10px 28px rgba(20, 32, 26, .06);
+  --line: #e3e3e3;
+  /* Uniform card shadow (Chris 26 Dec): clean 0 0 10px #ddd on
+     every card, no off-colour card borders (see final block). */
+  --card-shadow: 0 0 10px #ddd;
   --text: #14201a;
   --muted: #5f7268;
   --accent: #047857;
@@ -30,7 +32,7 @@
     --soft: #202c33;
     --hover: #202c33;
     --line: #222d34;
-    --card-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+    --card-shadow: 0 0 10px rgba(0, 0, 0, .5);
     --text: #e9edef;
     --muted: #8696a0;
     --accent: #00a884;
@@ -49,7 +51,7 @@
   --soft: #202c33;
   --hover: #202c33;
   --line: #222d34;
-  --card-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+  --card-shadow: 0 0 10px rgba(0, 0, 0, .5);
   --text: #e9edef;
   --muted: #8696a0;
   --accent: #00a884;
@@ -2046,10 +2048,10 @@ button.um-item { display: flex; align-items: center; gap: 8px; border: 0; backgr
 .reader-main {
   max-width: 980px; margin: 0 auto;
   padding: 0 16px calc(104px + env(safe-area-inset-bottom, 0px));
-  background: #f4f7f4;
+  background: #ffffff;
 }
 [data-theme='dark'] .reader-main { background: var(--bg); }
-.app-content:has(> .reader-main) { background: #f4f7f4; }
+.app-content:has(> .reader-main) { background: #ffffff; }
 [data-theme='dark'] .app-content:has(> .reader-main) { background: var(--bg); }
 .reader-wrap { display: flex; flex-direction: column; min-height: calc(100dvh - 104px); }
 .reader-topbar {
@@ -2174,10 +2176,10 @@ button.um-item { display: flex; align-items: center; gap: 8px; border: 0; backgr
 .commentaries-main {
   max-width: 860px; margin: 0 auto;
   padding: 16px 16px calc(112px + env(safe-area-inset-bottom, 0px));
-  background: #f4f7f4;
+  background: #ffffff;
 }
 [data-theme='dark'] .commentaries-main { background: var(--bg); }
-.app-content:has(> .commentaries-main) { background: #f4f7f4; }
+.app-content:has(> .commentaries-main) { background: #ffffff; }
 [data-theme='dark'] .app-content:has(> .commentaries-main) { background: var(--bg); }
 .commentaries-search {
   display: flex; align-items: center; gap: 12px;
@@ -2259,7 +2261,7 @@ button.um-item { display: flex; align-items: center; gap: 8px; border: 0; backgr
    (24px radius, hairline border, soft shadow), 52-58px controls, dark
    green accent, pale-green tiles/active states. No oversized noise. ---- */
 :root {
-  --ui-bg: #f4f7f4;
+  --ui-bg: #ffffff;
   --ui-card: #fff;
   --ui-border: #e1e8e2;
   --ui-accent: #0a5c40;
@@ -2267,7 +2269,7 @@ button.um-item { display: flex; align-items: center; gap: 8px; border: 0; backgr
   --ui-tile: #e4f2e9;
   --ui-active: #dff0e5;
   --ui-radius: 24px;
-  --ui-shadow: 0 1px 2px rgba(16, 42, 32, .05), 0 12px 28px rgba(16, 42, 32, .06);
+  --ui-shadow: 0 0 10px #ddd;
 }
 [data-theme='dark'] {
   --ui-bg: var(--bg);
@@ -2445,7 +2447,7 @@ button.um-item { display: flex; align-items: center; gap: 8px; border: 0; backgr
 .conf-kpi-line strong{white-space:nowrap}
 .conf-kpi-line em{font-style:normal;color:var(--muted);font-weight:600;margin-left:8px}
 .bench-grid{display:block}
-.bench-card{border:1px solid var(--ui-border);border-radius:16px;background:#fbfcfb;padding:13px 14px;display:grid;gap:7px;box-shadow:none}
+.bench-card{border:1px solid var(--ui-border);border-radius:16px;background:#fff;padding:13px 14px;display:grid;gap:7px;box-shadow:none}
 .bench-top{display:flex;justify-content:space-between;gap:12px;font-size:14px}
 .bench-label{font-weight:750}.bench-count{font-weight:850;color:var(--ui-accent)}
 .bench-hint{font-size:12.5px;color:var(--muted)}
@@ -2466,7 +2468,7 @@ button.um-item { display: flex; align-items: center; gap: 8px; border: 0; backgr
 .ch-meta{display:flex;justify-content:space-between;gap:12px;font-size:13px;color:var(--muted)}
 .ch-actions{display:flex;gap:9px;flex-wrap:wrap}
 .ch-days{display:flex;gap:8px;flex-wrap:wrap}
-.ch-day{width:44px;height:44px;border-radius:13px;border:1px solid var(--ui-border);background:#fbfcfb;display:grid;place-items:center;font-size:12px;font-weight:800;color:var(--muted)}
+.ch-day{width:44px;height:44px;border-radius:13px;border:1px solid var(--ui-border);background:#fff;display:grid;place-items:center;font-size:12px;font-weight:800;color:var(--muted)}
 .ch-day.done{background:var(--ui-active);color:var(--ui-accent);border-color:transparent}
 .report-sheet{padding:18px;display:grid;gap:4px}
 .report-head{display:flex;align-items:center;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--ui-border)}
@@ -2518,3 +2520,76 @@ button.um-item { display: flex; align-items: center; gap: 8px; border: 0; backgr
 .admin-row:last-child{border-bottom:0}
 .soul-form .tag-picker{width:100%;margin-top:2px}
 .soul-form .soul-note{margin-top:0}
+
+/* ---- Chris 26 Dec UX fixes (web) ----
+   1. Pure-white main background in light theme everywhere: body,
+      shell, dashboard, every ui-page, reader/commentary shells and
+      auth. (The green-grey #f4f7f4 page tint is gone; dark theme
+      keeps its own --bg.) Card/hover/accent fills are untouched.
+   2. Shared header 5px taller (56 -> 61px) and every header icon
+      button 100% round (square + 50% radius).
+   3. Cards: no off-colour borders, one clean uniform shadow
+      0 0 10px #ddd in light theme (dark: 0 0 10px rgba(0,0,0,.5)
+      via --card-shadow). Rows inside a card keep no shadow of
+      their own — the card around them carries it.
+   4. Prayer & Fasting KPI: a separator line between each
+      conference row. */
+html, body, .app, .app-content, .auth-wrap, .session-loading,
+main.dash-main, .dash-main-head, .app-header,
+.ui-page, .reader-main, .commentaries-main {
+  background: var(--bg);
+}
+.app-content:has(> .ui-page),
+.app-content:has(> .reader-main),
+.app-content:has(> .commentaries-main) {
+  background: var(--bg);
+}
+[data-theme='dark'] {
+  --ui-shadow: 0 0 10px rgba(0, 0, 0, .5);
+}
+
+/* Header +5px; icons fully circular. */
+.app-header, .dash-main-head, .reader-topbar { min-height: 61px; }
+.app-header-menu,
+.app-header .icon-btn, .app-header .um-btn,
+.icon-btn, .um-btn, .menu-fab, .side-toggle,
+.dash-main-icon-btn, .reader-back, .reader-theme-btn {
+  width: 40px; height: 40px; flex: none;
+  border-radius: 50%;
+}
+.app-header-menu, .app-header .icon-btn, .app-header .um-btn {
+  border-color: var(--line);
+}
+.dash-main-icon-btn:hover, .reader-back:hover, .reader-theme-btn:hover {
+  background: var(--hover);
+}
+.side-toggle { width: 36px; height: 36px; }
+
+/* Uniform cards: borderless, one shadow. */
+.card, .tile, .auth-card, .session-loading-card,
+.bs-book, .book-card, .book-page, .bench-card, .admin-section,
+.report-sheet, .voice-panel, .dash-conference, .dash-assignments,
+.msg-conference, .msg-log-card, .msg-empty,
+.books-search, .books-summary, .books-tabs, .book-row,
+.conf-kpi-card, .kpi-card, .dash-main-card,
+.commentaries-card, .commentaries-search,
+.ui-card, .ui-search, .ui-segmented, .bs-stat,
+.settings-account, .signout-sheet, .delete-confirm-dialog,
+.um-drop, .bottom-nav, .reader-page-area, .reader-controls,
+.ch-day {
+  border: 0;
+  box-shadow: var(--card-shadow);
+}
+.book-card:hover, .dash-conference.selected {
+  border: 0;
+  box-shadow: var(--card-shadow);
+}
+.dash-conference.selected { background: var(--accent-soft); }
+[data-theme='dark'] .dash-conference.selected { background: var(--accent-soft); }
+.msg-empty { border: 0; }
+
+/* Prayer & Fasting KPI separators between conference rows. */
+.prayer-kpi-card .kpi-ref-row + .kpi-ref-row {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}

@@ -22,8 +22,8 @@ function buildReportHTML(data) {
     </tr>`).join('')
   return `<!doctype html><html><head><meta charset="utf-8"><title>HOREMOW Progress Report</title>
 <style>
-  body{font-family:Manrope,Arial,sans-serif;background:#f4f7f5;margin:0;padding:32px;color:#14201a}
-  .sheet{max-width:720px;margin:0 auto;background:#fff;border:1px solid #e0e7e3;border-radius:20px;padding:40px}
+  body{font-family:Manrope,Arial,sans-serif;background:#ffffff;margin:0;padding:32px;color:#14201a}
+  .sheet{max-width:720px;margin:0 auto;background:#fff;border:0;border-radius:20px;padding:40px;box-shadow:0 0 10px #ddd}
   h1{margin:0;font-size:26px} .sub{color:#5f7268;font-size:13px;margin-top:4px}
   .overall{display:flex;align-items:center;gap:24px;margin:24px 0;padding:20px;background:#e0f2ed;border-radius:16px}
   .overall b{font-size:40px;color:#059669} table{width:100%;border-collapse:collapse;margin-top:8px}

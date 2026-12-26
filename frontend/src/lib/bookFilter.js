@@ -68,13 +68,54 @@ export function filterBooks(books, { audience = 'all', search = '' } = {}) {
   })
 }
 
+// A book is completed when EITHER signal says so: the completed
+// flag (Done button) or percent reaching 100 (read to the end).
+// The two can disagree in stored progress — percent 100 without
+// the flag, or the flag without a percent — and treating only
+// the flag as done made a 100%-read book show/count as unfinished
+// (no 100% state, wrong library count). Completion never removes
+// a book from the library: filterBooks/bookTabCounts above take
+// no progress at all, so completed books always list and count.
+export function isBookCompleted(entry) {
+  if (!entry) return false
+  return Boolean(entry.completed) || Number(entry.percent) >= 100
+}
+
+// Normalise one progress entry so both signals agree (completed
+// <=> 100%). Used on fetched/returned progress so every screen
+// (Books rows, reader Done button, counts) shows the same state.
+export function normalizeBookProgress(entry) {
+  if (!entry || typeof entry !== 'object') return entry
+  if (!isBookCompleted(entry)) return entry
+  return { ...entry, completed: true, percent: 100 }
+}
+
+export function normalizeBookProgressMap(progress = {}) {
+  return Object.fromEntries(
+    Object.entries(progress || {}).map(([id, entry]) => [id, normalizeBookProgress(entry)]),
+  )
+}
+
+// Row status text. Completed comes FIRST — before the no-file and
+// in-progress branches — so reaching 100% always shows as 100%,
+// even for a completed book with no PDF uploaded yet. (Previously
+// completed books only said "Read again": the 100% never showed.)
+export function bookStatusLabel(book, entry) {
+  if (isBookCompleted(entry)) return '100% completed · Read again'
+  if (!book?.pdf) return 'No file uploaded yet'
+  const percent = Number(entry?.percent) || 0
+  return percent > 0 ? `${Math.round(percent)}% read` : 'Read'
+}
+
 // Library completion over ALL Admin DB books (distinct ids), from
 // live progress — separate from the 2027 required-books KPI
 // (adults 9 / youth 10). Marking Done/unmarking moves this at once.
 export function librarySummary(books, progress = {}) {
-  const ids = new Set((books || []).map((book) => book.id).filter(Boolean))
+  const ids = new Set(
+    (books || []).map((book) => book.id).filter(Boolean).map(String),
+  )
   let completed = 0
-  for (const id of ids) if (progress[id]?.completed) completed += 1
+  for (const id of ids) if (isBookCompleted(progress[id])) completed += 1
   const total = ids.size
   return {
     total,

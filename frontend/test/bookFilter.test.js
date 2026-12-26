@@ -1,6 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BOOK_TABS, bookTabCounts, filterBooks, librarySummary, normalizeBookAudiences } from '../src/lib/bookFilter.js'
+import {
+  BOOK_TABS,
+  bookStatusLabel,
+  bookTabCounts,
+  filterBooks,
+  isBookCompleted,
+  librarySummary,
+  normalizeBookAudiences,
+  normalizeBookProgressMap,
+} from '../src/lib/bookFilter.js'
 
 const BOOKS = [
   { id: 'a', title: 'General Book', author: 'Ann', audiences: ['general'] },
@@ -61,4 +70,59 @@ test('librarySummary: live Done/unmark over all books, distinct ids', () => {
     total: 9, completed: 1, remaining: 8, percent: 11,
   })
   assert.deepEqual(librarySummary([], {}), { total: 0, completed: 0, remaining: 0, percent: 0 })
+})
+
+// Regression (26 Dec): a book reaching 100% must still list/show,
+// count in every tab it belongs to, and display its 100% state —
+// whether completion arrived as percent 100, the completed flag,
+// or both. Previously a completed row only said "Read again"
+// (100% never showed) and percent-100-without-flag counted as
+// unfinished in the library summary.
+test('completed/100% books still list, filter and count', () => {
+  const progress = {
+    a: { percent: 100, completed: false }, // read to the end, flag missing
+    b: { completed: true }, // Done button, percent missing
+    c: { percent: 100, completed: true },
+    d: { percent: 40, completed: false },
+  }
+  // Listing/filtering takes no progress: completed books stay put.
+  assert.deepEqual(filterBooks(BOOKS, { audience: 'all' }).map((b) => b.id),
+    ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'])
+  assert.deepEqual(filterBooks(BOOKS, { audience: 'general' }).map((b) => b.id),
+    ['a', 'e', 'f', 'h', 'i'])
+  assert.deepEqual(filterBooks(BOOKS, { search: 'general book' }).map((b) => b.id), ['a'])
+  assert.deepEqual(bookTabCounts(BOOKS), { all: 9, general: 5, women: 3, ministries: 3, youth: 3 })
+  // Counts: all three completion shapes count as completed.
+  assert.equal(isBookCompleted(progress.a), true)
+  assert.equal(isBookCompleted(progress.b), true)
+  assert.equal(isBookCompleted(progress.c), true)
+  assert.equal(isBookCompleted(progress.d), false)
+  assert.equal(isBookCompleted(undefined), false)
+  assert.deepEqual(librarySummary(BOOKS, progress), {
+    total: 9, completed: 3, remaining: 6, percent: 33,
+  })
+  // Normalisation makes both signals agree for every screen.
+  assert.deepEqual(normalizeBookProgressMap(progress), {
+    a: { percent: 100, completed: true },
+    b: { completed: true, percent: 100 },
+    c: { percent: 100, completed: true },
+    d: { percent: 40, completed: false },
+  })
+})
+
+test('bookStatusLabel: 100% state shows for completed books', () => {
+  const withPdf = { id: 'a', title: 'A', pdf: true }
+  const noPdf = { id: 'b', title: 'B', pdf: false }
+  assert.equal(bookStatusLabel(withPdf, { percent: 100, completed: true }),
+    '100% completed · Read again')
+  assert.equal(bookStatusLabel(withPdf, { percent: 100 }),
+    '100% completed · Read again')
+  assert.equal(bookStatusLabel(withPdf, { completed: true }),
+    '100% completed · Read again')
+  // Even a completed book with no file uploaded shows 100% first.
+  assert.equal(bookStatusLabel(noPdf, { percent: 100, completed: true }),
+    '100% completed · Read again')
+  assert.equal(bookStatusLabel(noPdf, {}), 'No file uploaded yet')
+  assert.equal(bookStatusLabel(withPdf, { percent: 18.4 }), '18% read')
+  assert.equal(bookStatusLabel(withPdf, {}), 'Read')
 })

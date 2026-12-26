@@ -4,7 +4,14 @@ import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
 import { useBookProgress, useBooksLibrary, useBookCovers } from '../api/books.js'
 import { errorMessage } from '../api/client.js'
-import { BOOK_TABS, bookTabCounts, filterBooks, librarySummary } from '../lib/bookFilter.js'
+import {
+  BOOK_TABS,
+  bookStatusLabel,
+  bookTabCounts,
+  filterBooks,
+  isBookCompleted,
+  librarySummary,
+} from '../lib/bookFilter.js'
 import { useReportSummary } from '../api/reports.js'
 import { useAuth } from '../auth/AuthContext.jsx'
 import { ConferenceKpiCard, componentKpiRows } from '../components/ConferenceKpi.jsx'
@@ -137,7 +144,9 @@ export default function Books() {
         <section className="ui-card books-card" aria-label="Books">
           {books.map((book) => {
             const state = progress[book.id] || {}
-            const isCompleted = Boolean(state.completed)
+            // Completed by flag OR by reaching 100% — either way the
+            // book stays listed and shows its 100% state.
+            const isCompleted = isBookCompleted(state)
             return (
               <article key={book.id} className="books-row">
                 <Link className="books-cover" to={`/books/${encodeURIComponent(book.id)}`} aria-label={`Open ${book.title}`}>
@@ -151,13 +160,7 @@ export default function Books() {
                   <strong>{book.title}</strong>
                   <span>
                     {book.author ? `${book.author} · ` : ''}
-                    {!book.pdf
-                      ? 'No file uploaded yet'
-                      : isCompleted
-                        ? 'Read again'
-                        : state.percent > 0
-                          ? `${Math.round(state.percent)}% read`
-                          : 'Read'}
+                    {bookStatusLabel(book, state)}
                   </span>
                 </Link>
                 <button
