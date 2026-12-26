@@ -6,48 +6,28 @@ import { DashboardSkeleton } from '../components/Skeleton.jsx'
 import { useDashboard } from '../api/dashboard.js'
 import { errorMessage } from '../api/client.js'
 import { useTheme } from '../theme/ThemeContext.jsx'
-import { pctText, withSuffix } from '../lib/format.js'
+import { goalPointsText, pctTextOneDecimal, withSuffix } from '../lib/format.js'
 import { assignmentStatusText } from '../lib/conferenceKpi.js'
 
+// Reference order: Women first only when the backend includes it
+// (female/admin accounts); men never receive it.
+const CONFERENCE_ORDER = ['women', 'ministries', 'youth', 'general']
 const CONFERENCE_ICONS = { women: 'heart', ministries: 'book', youth: 'star', general: 'users' }
-const ASSIGNMENT_ICONS = {
-  prayers: 'heart',
-  'bible-reading': 'book',
-  commentary: 'chat',
-  'soul-winning': 'users',
-  fasting: 'flame',
-  'book-reading': 'book',
-  messages: 'chat',
-}
 
+// Reference assignment rows, in order. Messages is intentionally not a
+// dashboard row — it stays reachable from the bottom nav / sidebar.
+const ASSIGNMENT_ROWS = [
+  { key: 'prayers', label: 'Prayer', icon: 'heart' },
+  { key: 'bible-reading', label: 'Bible Reading', icon: 'book' },
+  { key: 'soul-winning', label: 'Soul Winning', icon: 'users' },
+  { key: 'fasting', label: 'Fasting', icon: 'flame' },
+  { key: 'book-reading', label: 'Book Reading', icon: 'book' },
+]
 
-function HeroRing({ percent }) {
-  const radius = 52
-  const circumference = 2 * Math.PI * radius
-  const filled = percent === null || percent === undefined ? 0 : percent
-  return (
-    <div
-      className="dash-ring"
-      role="img"
-      aria-label={percent === null || percent === undefined
-        ? 'Overall assignment progress'
-        : `Overall assignment progress ${percent}%`}
-    >
-      <svg viewBox="0 0 120 120" aria-hidden="true">
-        <circle className="dash-ring-track" cx="60" cy="60" r={radius} />
-        <circle
-          className="dash-ring-value"
-          cx="60"
-          cy="60"
-          r={radius}
-          strokeDasharray={circumference}
-          strokeDashoffset={circumference * (1 - filled / 100)}
-        />
-      </svg>
-      <strong>{pctText(percent)}</strong>
-    </div>
-  )
-}
+const clampPercent = (value) =>
+  value === null || value === undefined || !Number.isFinite(Number(value))
+    ? 0
+    : Math.min(100, Math.max(0, Number(value)))
 
 export default function Dashboard() {
   const [selection, setSelection] = useState('general')
@@ -72,20 +52,31 @@ export default function Dashboard() {
       .join(', ')
     : ''
   const percent = data?.goal?.percent ?? null
+  const goalText = goalPointsText(percent)
+
+  const conferences = [...(data?.conferences || [])].sort(
+    (a, b) => CONFERENCE_ORDER.indexOf(a.key) - CONFERENCE_ORDER.indexOf(b.key),
+  )
+  const assignments = ASSIGNMENT_ROWS
+    .map((row) => {
+      const assignment = (data?.assignments || []).find((entry) => entry.key === row.key)
+      return assignment ? { ...assignment, label: row.label, icon: row.icon } : null
+    })
+    .filter(Boolean)
 
   return (
     <AppShell bare>
-      <main className="dash">
-        <header className="dash-head">
+      <main className="dash-main">
+        <header className="dash-main-head">
           <button
             type="button"
-            className="dash-head-btn"
+            className="dash-main-icon-btn"
             aria-label="Open menu"
             onClick={() => window.dispatchEvent(new CustomEvent('horemow:menu'))}
           >
             <Icon name="menu" />
           </button>
-          <label className="dash-select">
+          <label className="dash-main-select">
             <span className="sr-only">Conference period</span>
             <select
               value={selection}
@@ -97,15 +88,18 @@ export default function Dashboard() {
                 <option key={filter.value} value={filter.value}>{filter.label}</option>
               ))}
             </select>
-            <Icon name="chevD" className="i dash-select-chev" />
+            <Icon name="chevD" className="i dash-main-select-chev" />
           </label>
-          <span className="dash-streak" aria-label={data ? `${data.streak} day streak` : 'Streak loading'}>
+          <span
+            className="dash-main-streak"
+            aria-label={data ? `${data.streak} day streak` : 'Streak loading'}
+          >
             <Icon name="flame" />
             {data ? `${data.streak}d` : '—'}
           </span>
           <button
             type="button"
-            className="dash-head-btn dash-theme"
+            className="dash-main-icon-btn dash-theme"
             aria-label="Switch theme"
             onClick={toggleTheme}
           >
@@ -114,89 +108,109 @@ export default function Dashboard() {
           </button>
         </header>
 
+        <div className="dash-main-body">
+          {error && (
+            <div className="auth-err dash-error" role="alert">
+              <span>{errorMessage(error)}</span>
+              <button type="button" className="btn out sm" onClick={() => refetch()}>Retry</button>
+            </div>
+          )}
 
-        {error && (
-          <div className="auth-err dash-error" role="alert">
-            <span>{errorMessage(error)}</span>
-            <button type="button" className="btn out sm" onClick={() => refetch()}>Retry</button>
-          </div>
-        )}
-
-        {isLoading || !data ? (
-          !error && <DashboardSkeleton />
-        ) : (
-          <>
-            <section className="dash-hero" aria-label="Your progress">
-              <HeroRing percent={percent} />
-              <div className="dash-hero-text">
-                <h1>{user.name}</h1>
-                {subtitle && <p className="dash-hero-sub">{subtitle}</p>}
-                <p className="dash-hero-overall">Overall assignment progress</p>
-                {percent !== null && data.goal.message && (
-                  <p className={`dash-hero-goal${data.goal.belowGoal ? ' below' : ''}`}>
-                    {data.goal.message}
-                  </p>
-                )}
-              </div>
-            </section>
-
-            <h2 className="dash-section-title">Conferences</h2>
-            <section className="dash-conferences" aria-label="Conferences">
-              {[...(data.conferences || [])]
-                .sort((a, b) => ['women', 'ministries', 'youth', 'general'].indexOf(a.key)
-                  - ['women', 'ministries', 'youth', 'general'].indexOf(b.key))
-                .map((conference) => (
-                <button
-                  key={conference.key}
-                  type="button"
-                  className={`dash-conference${selection === conference.key ? ' selected' : ''}`}
-                  aria-pressed={selection === conference.key}
-                  aria-label={`${conference.label}, ${pctText(conference.percent)}`}
-                  onClick={() => setSelection(conference.key)}
-                >
-                  <span className="dash-conference-top">
-                    <Icon name={CONFERENCE_ICONS[conference.key] || 'users'} />
-                    <strong>
-                      {pctText(conference.percent)}
-                    </strong>
-                  </span>
-                  <span className="dash-conference-label">{conference.label}</span>
-                  <span className="dash-track" aria-hidden="true">
-                    <i style={{ width: `${conference.percent || 0}%` }} />
-                  </span>
-                </button>
-                ))}
-            </section>
-
-            <h2 className="dash-section-title">Assignments</h2>
-            <section className="dash-assignments" aria-label="Assignments">
-              {(data.assignments || []).map((assignment) => (
-                <div
-                  key={assignment.key}
-                  className={`dash-assignment${assignment.key === 'commentary' ? ' indent' : ''}`}
-                >
-                  <span className="dash-assignment-icon">
-                    <Icon name={ASSIGNMENT_ICONS[assignment.key] || 'book'} />
-                  </span>
-                  <span className="dash-assignment-label">{assignment.label}</span>
-                  <span className="dash-assignment-status">
-                    {assignmentStatusText(assignment.logged, assignment.percent)}
-                  </span>
-                  <Link
-                    className="dash-assignment-add"
-                    to={assignment.path}
-                    aria-label={`Log ${assignment.label}`}
+          {isLoading || !data ? (
+            !error && <DashboardSkeleton />
+          ) : (
+            <>
+              <section className="dash-main-hero" aria-label="Your progress">
+                <div className="dash-main-hero-top">
+                  <div className="dash-main-hero-text">
+                    <h1>{user.name}</h1>
+                    {subtitle && <p className="dash-main-hero-sub">{subtitle}</p>}
+                  </div>
+                  <strong
+                    className="dash-main-hero-percent"
+                    aria-label={percent === null
+                      ? 'Overall progress'
+                      : `Overall progress ${pctTextOneDecimal(percent)}`}
                   >
-                    <Icon name="plus" />
-                  </Link>
+                    {pctTextOneDecimal(percent)}
+                  </strong>
                 </div>
-              ))}
-              {!data.assignments?.length && (
-                <p className="dash-empty">No assignments available yet.</p>
-              )}
-            </section>
-          </>
-        )}
+                <div className="dash-main-hero-bar" aria-hidden="true">
+                  <i style={{ width: `${clampPercent(percent)}%` }} />
+                  <span className="dash-main-hero-tick" />
+                </div>
+                <div className="dash-main-hero-foot">
+                  <span>Overall progress</span>
+                  {goalText && <span className="dash-main-hero-goal">{goalText}</span>}
+                </div>
+              </section>
+
+              <div className="dash-main-cols">
+                <section className="dash-main-block" aria-label="Conferences">
+                  <h2 className="dash-main-title">Conferences</h2>
+                  <div className="dash-main-card">
+                    {conferences.map((conference) => (
+                      <button
+                        key={conference.key}
+                        type="button"
+                        className={`dash-main-conf${selection === conference.key ? ' selected' : ''}`}
+                        aria-pressed={selection === conference.key}
+                        aria-label={`${conference.label}, ${pctTextOneDecimal(conference.percent)}`}
+                        onClick={() => setSelection(conference.key)}
+                      >
+                        <span className="dash-main-tile">
+                          <Icon name={CONFERENCE_ICONS[conference.key] || 'users'} />
+                        </span>
+                        <span className="dash-main-conf-body">
+                          <span className="dash-main-conf-top">
+                            <span className="dash-main-conf-label">{conference.label}</span>
+                            <strong>{pctTextOneDecimal(conference.percent)}</strong>
+                          </span>
+                          <span className="dash-main-track" aria-hidden="true">
+                            <i style={{ width: `${clampPercent(conference.percent)}%` }} />
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                    {!conferences.length && (
+                      <p className="dash-main-empty">No conferences available yet.</p>
+                    )}
+                  </div>
+                </section>
+
+                <section className="dash-main-block" aria-label="Assignments">
+                  <h2 className="dash-main-title">Assignments</h2>
+                  <div className="dash-main-card">
+                    {assignments.map((assignment) => {
+                      const status = assignmentStatusText(assignment.logged, assignment.percent)
+                      return (
+                        <div key={assignment.key} className="dash-main-assign">
+                          <span className="dash-main-tile">
+                            <Icon name={assignment.icon} />
+                          </span>
+                          <span className="dash-main-assign-label">{assignment.label}</span>
+                          {status === 'Not logged' && (
+                            <span className="dash-main-assign-status">{status}</span>
+                          )}
+                          <Link
+                            className="dash-main-assign-add"
+                            to={assignment.path}
+                            aria-label={`Log ${assignment.label}`}
+                          >
+                            <Icon name="plus" />
+                          </Link>
+                        </div>
+                      )
+                    })}
+                    {!assignments.length && (
+                      <p className="dash-main-empty">No assignments available yet.</p>
+                    )}
+                  </div>
+                </section>
+              </div>
+            </>
+          )}
+        </div>
       </main>
     </AppShell>
   )
