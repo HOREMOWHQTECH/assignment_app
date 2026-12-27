@@ -7,6 +7,7 @@ import {
   componentStatus,
   conferenceStatus,
   reportFilename,
+  reportSubtitle,
 } from '../src/lib/reportDownload.js'
 
 const women = {
@@ -56,7 +57,14 @@ test('per-conference download is a PDF of that conference only, with met status'
   const pdf = buildConferenceReportPDF(data, women)
   const text = asText(pdf)
   assert.match(text, /^%PDF-1\.4/)
-  assert.match(text, /Women Conference Report/)
+  // Corporate letterhead hierarchy, conference named once only.
+  assert.match(text, /HOLINESS REVIVAL MOVEMENT WORLDWIDE \\\(HOREMOW\\\)/)
+  assert.match(text, /2027 Women Assignment Report/)
+  assert.match(text, /Generated December 27, 2026/)
+  assert.ok(text.indexOf('HOLINESS REVIVAL') < text.indexOf('2027 Women Assignment Report'))
+  assert.ok(text.indexOf('2027 Women Assignment Report') < text.indexOf('Generated December'))
+  assert.equal((text.match(/Women/g) || []).length, 1)
+  assert.doesNotMatch(text, /Women Conference/)
   assert.match(text, /Target met/)
   assert.match(text, /95h \/ 95h/)
   assert.doesNotMatch(text, /General Conference/)
@@ -66,6 +74,8 @@ test('per-conference download is a PDF of that conference only, with met status'
 test('all-conferences PDF shows every conference performance at once', () => {
   const text = asText(buildAllConferencesReportPDF(data))
   assert.match(text, /^%PDF-1\.4/)
+  assert.match(text, /HOLINESS REVIVAL MOVEMENT WORLDWIDE \\\(HOREMOW\\\)/)
+  assert.match(text, /2027 All Conferences Assignment Report/)
   assert.match(text, /All conferences at a glance/)
   assert.match(text, /Women Conference/)
   assert.match(text, /General Conference/)
@@ -78,6 +88,7 @@ test('HOREMOW logo embeds in the PDF sheet header when supplied', () => {
   const text = asText(buildConferenceReportPDF(data, women, logo))
   assert.match(text, /\/Subtype \/Image/)
   assert.match(text, /\/Im1 Do/)
+  assert.match(text, /q 38 0 0 38 /) // small letterhead logo, not oversized
   // xref offset must point at the xref table even with binary logo bytes
   const startxref = Number(text.match(/startxref\n(\d+)/)[1])
   assert.equal(text.slice(startxref, startxref + 4), 'xref')
@@ -85,7 +96,8 @@ test('HOREMOW logo embeds in the PDF sheet header when supplied', () => {
 
 test('labels are escaped and filenames are per-conference PDFs', () => {
   const evil = { ...general, label: 'General (x) \\ y' }
-  assert.match(asText(buildConferenceReportPDF(data, evil)), /General \\\(x\\\)/)
+  assert.match(asText(buildAllConferencesReportPDF({ ...data, conferences: [evil] })), /General \\\(x\\\)/)
+  assert.equal(reportSubtitle({ label: 'Youth Conference', startDate: '2027-08-31' }), '2027 Youth Assignment Report')
   assert.equal(
     reportFilename(women, new Date('2026-12-27T00:00:00Z')),
     'horemow-women-report-2026-12-27.pdf',

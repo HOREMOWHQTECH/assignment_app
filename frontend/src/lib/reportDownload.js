@@ -74,19 +74,34 @@ class PdfReport {
   // logo: optional { width, height, rgb: Uint8Array } (HOREMOW logo,
   // decoded by the page via canvas). Without it the sheet still
   // downloads cleanly, just without the mark.
-  constructor(title, date, logo = null) {
+  constructor(subtitle, date, logo = null) {
     this.pages = []
     this.ops = []
     this.logo = logo?.rgb?.length ? logo : null
-    this.y = PAGE_H - MARGIN
-    const textX = this.logo ? MARGIN + 64 : MARGIN
+    // Corporate letterhead: small centred logo, organisation name,
+    // one report subtitle, generated date, then a rule. The
+    // conference name appears only in that subtitle on a
+    // per-conference sheet (never repeated as a section heading).
+    const top = PAGE_H - 40
     if (this.logo) {
-      this.ops.push(`q 52 0 0 52 ${MARGIN} ${this.y - 38} cm /Im1 Do Q`)
+      this.ops.push(`q 38 0 0 38 ${(PAGE_W - 38) / 2} ${top - 38} cm /Im1 Do Q`)
     }
-    this.text(textX, this.y, title, 22, true)
-    this.y -= 20
-    this.text(textX, this.y, `Generated ${date || ''}`, 11, false, GREY)
-    this.y -= this.logo ? 36 : 28
+    this.centered(top - 56, 'HOLINESS REVIVAL MOVEMENT WORLDWIDE (HOREMOW)', 14.5, true)
+    this.centered(top - 74, subtitle, 12.5, true, GREEN)
+    this.centered(top - 90, `Generated ${date || ''}`, 9.5, false, GREY)
+    this.ops.push(`${GREEN} rg ${MARGIN} ${top - 102} ${RIGHT - MARGIN} 1.6 re f`)
+    this.ops.push(`${TRACK} rg ${MARGIN} ${top - 105} ${RIGHT - MARGIN} 0.8 re f`)
+    this.y = top - 128
+  }
+  centered(y, value, size, bold = false, colour) {
+    // Helvetica average glyph width is close enough to centre a
+    // letterhead line; capitals run wider than lowercase.
+    const text = String(value ?? '')
+    const width = [...text].reduce(
+      (sum, ch) => sum + (ch === ' ' ? 0.28 : ch === ch.toUpperCase() && /[A-Z]/.test(ch) ? 0.68 : 0.52),
+      0,
+    ) * size * (bold ? 1.04 : 1)
+    this.text(Math.max(MARGIN, (PAGE_W - width) / 2), y, text, size, bold, colour)
   }
   text(x, y, value, size = 11, bold = false, colour = '0.08 0.13 0.10') {
     this.ops.push(
@@ -104,10 +119,10 @@ class PdfReport {
     this.ops = []
     this.y = PAGE_H - MARGIN
   }
-  conference(conference) {
+  conference(conference, { showLabel = true } = {}) {
     const status = conferenceStatus(conference)
     this.ensure(90)
-    this.text(MARGIN, this.y, conference.label || 'Conference', 17, true)
+    this.text(MARGIN, this.y, showLabel ? conference.label || 'Conference' : 'Overall progress', 17, true)
     this.text(RIGHT - 70, this.y, pct(conference.percent), 20, true, GREEN)
     this.y -= 16
     if (conference.startDate || conference.endDate) {
@@ -208,15 +223,31 @@ class PdfReport {
   }
 }
 
+const conferenceYear = (conference) => {
+  const match = String(conference?.startDate || conference?.endDate || '').match(/\d{4}/)
+  return match ? match[0] : ''
+}
+
+// "Youth Conference" -> "2027 Youth Assignment Report": the year and
+// conference name live once, in the letterhead subtitle.
+export function reportSubtitle(conference) {
+  const name = String(conference?.label || 'Conference').replace(/\s*Conference\s*$/i, '').trim()
+  return [conferenceYear(conference), name, 'Assignment Report'].filter(Boolean).join(' ')
+}
+
 export function buildConferenceReportPDF(data, conference, logo = null) {
-  const report = new PdfReport(`${conference?.label || 'Conference'} Report`, data?.date, logo)
-  report.conference(conference || {})
+  const report = new PdfReport(reportSubtitle(conference), data?.date, logo)
+  report.conference(conference || {}, { showLabel: false })
   return report.build()
 }
 
 export function buildAllConferencesReportPDF(data, logo = null) {
   const conferences = Array.isArray(data?.conferences) ? data.conferences : []
-  const report = new PdfReport('All Conferences Report', data?.date, logo)
+  const years = [...new Set(conferences.map(conferenceYear).filter(Boolean))]
+  const subtitle = [years.length === 1 ? years[0] : '', 'All Conferences Assignment Report']
+    .filter(Boolean)
+    .join(' ')
+  const report = new PdfReport(subtitle, data?.date, logo)
   report.summary(conferences)
   for (const conference of conferences) report.conference(conference)
   return report.build()
