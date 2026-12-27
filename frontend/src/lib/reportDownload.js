@@ -245,7 +245,7 @@ class PdfReport {
     })
     const infoId = objects.length + 1
     add(
-      `<< /Title (${pdfText(`CONFIDENTIAL - HOREMOW Assignment Report ${this.meta.reportId || ''}`)}) ` +
+      `<< /Title (${pdfText(`Divine Assignment Report for ${this.meta.name || 'HOREMOW Member'}${this.meta.reportId ? ` - ${this.meta.reportId}` : ''}`)}) ` +
         `/Author (HOREMOW) /Subject (${pdfText([this.meta.name, this.meta.zone].filter(Boolean).join(' - '))}) ` +
         `/Keywords (${pdfText(`confidential ${this.meta.reportId || ''} ${this.meta.verificationCode || ''}`)}) >>`,
     )
@@ -322,11 +322,17 @@ export function buildAllConferencesReportPDF(data, logo = null) {
   return report.build()
 }
 
-export function reportFilename(conference, date = new Date()) {
-  const stamp = date.toISOString().slice(0, 10)
-  const slug = String(conference?.key || conference?.label || 'all-conferences')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-  return `horemow-${slug || 'all-conferences'}-report-${stamp}.pdf`
+// Downloaded sheet name: "Divine Assignment Report for <member name>".
+// A per-conference sheet appends the conference so downloads do not
+// overwrite each other; the all-conferences sheet keeps the exact name.
+export function reportFilename(conference, date = new Date(), user) {
+  const rawName =
+    typeof user === 'string' ? user : user?.user?.name || user?.name || ''
+  const name = String(rawName).replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim()
+  const base = `Divine Assignment Report for ${name || 'HOREMOW Member'}`
+  if (!conference) return `${base}.pdf`
+  const conf = String(conference.label || conference.key || '')
+    .replace(/\s*Conference\s*$/i, '')
+    .trim()
+  return conf ? `${base} (${conf}).pdf` : `${base}.pdf`
 }

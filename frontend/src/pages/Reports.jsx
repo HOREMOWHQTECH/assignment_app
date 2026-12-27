@@ -89,7 +89,7 @@ export default function Reports() {
             <button
               className="btn pri"
               type="button"
-              onClick={async () => savePdf(buildAllConferencesReportPDF(data, await loadLogoRgb()), reportFilename(null))}
+              onClick={async () => savePdf(buildAllConferencesReportPDF(data, await loadLogoRgb()), reportFilename(null, new Date(), data))}
             >
               <Icon name="plus" /> Download all conferences
             </button>
@@ -141,7 +141,7 @@ export default function Reports() {
                 onClick={async () =>
                   savePdf(
                     buildConferenceReportPDF(data, conference, await loadLogoRgb()),
-                    reportFilename(conference),
+                    reportFilename(conference, new Date(), data),
                   )
                 }
               >

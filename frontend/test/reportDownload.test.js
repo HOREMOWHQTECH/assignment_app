@@ -85,7 +85,7 @@ test('per-conference download is a PDF of that conference only, with met status'
   // Watermark + footer + PDF metadata carry the same unique marks.
   assert.ok((text.match(/CONFIDENTIAL - HOR-20261227-ABCD1234/g) || []).length >= 1)
   assert.match(text, /Joy Idara - Garki Zone/)
-  assert.match(text, /\/Title \(CONFIDENTIAL - HOREMOW Assignment Report HOR-20261227-ABCD1234\)/)
+  assert.match(text, /\/Title \(Divine Assignment Report for Joy Idara - HOR-20261227-ABCD1234\)/)
   assert.match(text, /Page 1 of 1/)
   assert.doesNotMatch(text, /General Conference/)
   assert.match(text, /%%EOF$/)
@@ -123,11 +123,15 @@ test('labels are escaped and filenames are per-conference PDFs', () => {
   assert.match(asText(buildAllConferencesReportPDF({ ...data, conferences: [evil] })), /General \\\(x\\\)/)
   assert.equal(reportSubtitle({ label: 'Youth Conference', startDate: '2027-08-31' }), '2027 Youth Assignment Report')
   assert.equal(
-    reportFilename(women, new Date('2026-12-27T00:00:00Z')),
-    'horemow-women-report-2026-12-27.pdf',
+    reportFilename(women, new Date('2026-12-27T00:00:00Z'), data),
+    'Divine Assignment Report for Joy Idara (Women).pdf',
+  )
+  assert.equal(
+    reportFilename(null, new Date('2026-12-27T00:00:00Z'), data),
+    'Divine Assignment Report for Joy Idara.pdf',
   )
   assert.equal(
     reportFilename(null, new Date('2026-12-27T00:00:00Z')),
-    'horemow-all-conferences-report-2026-12-27.pdf',
+    'Divine Assignment Report for HOREMOW Member.pdf',
   )
 })
