@@ -338,9 +338,12 @@ class PdfReport {
     this.y -= 14
   }
   seal(cx, cy, r) {
-    // Circular stamp only: gold serrated rim, green face, ring text
-    // and the generated date. No ribbon tails overflowing below.
-    // Every text size scales with r so the words fit the face.
+    // Circular stamp only: gold serrated rim, green face, and just
+    // HOREMOW with the generated date under it - no ring text, no
+    // ribbon tails. Both lines are centred on cx and the pair is
+    // balanced around cy (cap top of HOREMOW mirrors the date
+    // baseline), with modest sizes that sit well inside the inner
+    // gold circle.
     let star = ''
     const points = 36
     for (let i = 0; i <= points * 2; i += 1) {
@@ -352,40 +355,12 @@ class PdfReport {
     this.circle(cx, cy, r * 0.87, GOLD)
     this.circle(cx, cy, r * 0.81, GREEN_DEEP)
     this.circle(cx, cy, r * 0.60, GOLD, 0.9)
-    const ringSize = r * 0.112
-    this.arcText(cx, cy, r * 0.705, 'HOLINESS REVIVAL MOVEMENT', ringSize, true)
-    this.arcText(cx, cy, r * 0.705, 'WORLDWIDE', ringSize, false)
-    this.centeredAt(cx, cy + r * 0.30, '* * *', r * 0.15, true, GOLD_LIGHT)
-    this.centeredAt(cx, cy + r * 0.03, 'HOREMOW', r * 0.215, true, '0.96 0.90 0.74', 'serif')
-    this.ops.push(`${GOLD_LIGHT} rg ${round(cx - r * 0.32)} ${round(cy - r * 0.11)} ${round(r * 0.64)} 0.9 re f`)
-    this.centeredAt(cx, cy - r * 0.32, sealDate(this.date), r * 0.165, true, '0.96 0.90 0.74')
+    this.centeredAt(cx, cy + r * 0.07, 'HOREMOW', r * 0.19, true, '0.96 0.90 0.74', 'serif')
+    this.ops.push(`${GOLD_LIGHT} rg ${round(cx - r * 0.26)} ${round(cy - r * 0.06)} ${round(r * 0.52)} 0.9 re f`)
+    this.centeredAt(cx, cy - r * 0.19, sealDate(this.date), r * 0.14, true, '0.96 0.90 0.74')
   }
   centeredAt(cx, y, value, size, bold, colour, font = 'sans') {
     this.text(cx - this.textWidth(value, size, bold, font === 'serif') / 2, y, value, size, bold, colour, font)
-  }
-  arcText(cx, cy, radius, value, size, top) {
-    const chars = [...value]
-    const spread = top ? 2.02 : 0.92
-    chars.forEach((ch, i) => {
-      const t = chars.length === 1 ? 0.5 : i / (chars.length - 1)
-      const angle = top
-        ? Math.PI / 2 + spread / 2 - t * spread
-        : -Math.PI / 2 - spread / 2 + t * spread
-      const rotate = top ? angle - Math.PI / 2 : angle + Math.PI / 2
-      // Centre each glyph on its arc point (half its width back
-      // along the tangent, half its height toward the centre) so
-      // the ring text sits evenly inside the stamp face.
-      const halfW = this.textWidth(ch, size, true, false) / 2
-      const x =
-        cx + Math.cos(angle) * radius - Math.cos(rotate) * halfW - Math.cos(angle) * size * 0.36
-      const y =
-        cy + Math.sin(angle) * radius - Math.sin(rotate) * halfW - Math.sin(angle) * size * 0.36
-      const cos = round(Math.cos(rotate), 4)
-      const sin = round(Math.sin(rotate), 4)
-      this.ops.push(
-        `BT 0.96 0.90 0.74 rg /F2 ${size} Tf ${cos} ${sin} ${-sin} ${cos} ${round(x)} ${round(y)} Tm (${pdfText(ch)}) Tj ET`,
-      )
-    })
   }
   finishSection() {
     // Anchor the stamp block low on the sheet, as on the sample,
@@ -398,7 +373,7 @@ class PdfReport {
     this.ops.push(`${GOLD_LIGHT} rg ${MARGIN} ${top} ${RIGHT - MARGIN} 0.9 re f`)
     this.text(MARGIN, top - 112, 'MY DIVINE ASSIGNMENT', 12.5, true, GREEN, 'serif')
     this.text(MARGIN, top - 130, 'HOREMOW Assignment Tracker', 10, false, GREY)
-    // Bigger round stamp so its ring text fits properly.
+    // Round stamp: HOREMOW and the generated date, centred.
     this.seal(RIGHT - 64, top - 72, 62)
     this.y = top - 152
   }

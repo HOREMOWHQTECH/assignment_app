@@ -94,6 +94,27 @@ test('per-conference download is a PDF of that conference only, with met status'
   assert.match(text, /HOREMOW - MY DIVINE ASSIGNMENT/)
   assert.match(text, /\(MY DIVINE ASSIGNMENT\)/)
   assert.match(text, /27 DEC 2026/)
+  // Stamp carries only HOREMOW + generated date: no ring text.
+  assert.doesNotMatch(text, /HOLINESS REVIVAL MOVEMENT/)
+  assert.doesNotMatch(text, /WORLDWIDE/)
+  assert.doesNotMatch(text, /\(\* \* \*\)/)
+  // Both stamp lines perfectly centred on the seal centre
+  // (cx = 595 - 64 - 64 = 467) at modest sizes, not too big.
+  const stampName = text.match(/0\.96 0\.90 0\.74 rg \/F4 ([\d.]+) Tf ([\d.]+) ([\d.]+) Td \(HOREMOW\)/)
+  assert.ok(stampName, 'stamp HOREMOW line present')
+  assert.ok(Number(stampName[1]) <= 12, `stamp text not too big, got ${stampName[1]}`)
+  const stampDate = text.match(/0\.96 0\.90 0\.74 rg \/F2 ([\d.]+) Tf ([\d.]+) ([\d.]+) Td \(27 DEC 2026\)/)
+  assert.ok(stampDate, 'stamp date line present')
+  assert.ok(Number(stampDate[1]) <= 9, `stamp date not too big, got ${stampDate[1]}`)
+  // Centred: x + half the rendered width lands on cx for both.
+  const nameHalf = (5.44 * Number(stampName[1]) * 1.03 * 0.92) / 2
+  assert.ok(Math.abs(Number(stampName[2]) + nameHalf - 467) < 0.6, 'HOREMOW centred in stamp')
+  const dateHalf = (6.722 * Number(stampDate[1]) * 1.03) / 2
+  assert.ok(Math.abs(Number(stampDate[2]) + dateHalf - 467) < 0.6, 'date centred in stamp')
+  // Balanced around the seal centre: name baseline just above,
+  // date baseline just below, divider between them.
+  assert.ok(Number(stampName[3]) > Number(stampDate[3]))
+  assert.ok(Number(stampName[3]) - Number(stampDate[3]) < 20, 'stamp lines sit close, centred as a pair')
   // Faint HOREMOW watermarks behind the content, all over the page:
   // near-white ink, repeated, rotated - never attention-grabbing.
   const watermarks = text.match(/0\.978 0\.988 0\.984 rg \/F2 19 Tf [^\n]*\(HOREMOW\)/g) || []
