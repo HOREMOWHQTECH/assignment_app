@@ -2694,3 +2694,5 @@ main.dash-main, .dash-main-head, .app-header,
   grid-column: 1 / -1; font-size: 12px; font-weight: 700;
 }
 .report-download { margin-top: 14px; width: 100%; justify-content: center; }
+.report-title { display: flex; align-items: center; gap: 14px; }
+.report-logo { width: 52px; height: 52px; flex: none; }

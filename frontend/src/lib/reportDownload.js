@@ -5,14 +5,6 @@
 // unit }]. Nothing here invents a number: a component with no target
 // reads "No target set", never a fake 0% met/not-met verdict.
 
-export function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-}
-
 const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0)
 
 // Prayer is logged/targeted in minutes; people read hours.
@@ -56,89 +48,178 @@ const pct = (value) =>
     ? '—'
     : `${Math.round(Number(value) * 10) / 10}%`
 
-function conferenceSection(conference) {
-  const status = conferenceStatus(conference)
-  const rows = (conference.components || [])
-    .map((component) => {
+// ---- PDF download (no HTML file, no extra dependency) ----
+// Minimal dependency-free PDF writer: A4 pages, Helvetica, coloured
+// progress bars. ASCII-only text (WinAnsi-safe), byte-accurate xref.
+
+const pdfText = (value) =>
+  String(value ?? '')
+    .replace(/[–—]/g, '-')
+    .replace(/·/g, '-')
+    .replace(/[^\x20-\x7E]/g, '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)')
+
+const GREEN = '0.04 0.36 0.25'
+const AMBER = '0.60 0.42 0'
+const GREY = '0.37 0.45 0.41'
+const TRACK = '0.89 0.91 0.89'
+const PAGE_W = 595
+const PAGE_H = 842
+const MARGIN = 48
+const RIGHT = PAGE_W - MARGIN
+
+class PdfReport {
+  // logo: optional { width, height, rgb: Uint8Array } (HOREMOW logo,
+  // decoded by the page via canvas). Without it the sheet still
+  // downloads cleanly, just without the mark.
+  constructor(title, date, logo = null) {
+    this.pages = []
+    this.ops = []
+    this.logo = logo?.rgb?.length ? logo : null
+    this.y = PAGE_H - MARGIN
+    const textX = this.logo ? MARGIN + 64 : MARGIN
+    if (this.logo) {
+      this.ops.push(`q 52 0 0 52 ${MARGIN} ${this.y - 38} cm /Im1 Do Q`)
+    }
+    this.text(textX, this.y, title, 22, true)
+    this.y -= 20
+    this.text(textX, this.y, `Generated ${date || ''}`, 11, false, GREY)
+    this.y -= this.logo ? 36 : 28
+  }
+  text(x, y, value, size = 11, bold = false, colour = '0.08 0.13 0.10') {
+    this.ops.push(
+      `BT ${colour} rg /${bold ? 'F2' : 'F1'} ${size} Tf ${x} ${y} Td (${pdfText(value)}) Tj ET`,
+    )
+  }
+  bar(x, y, width, percent) {
+    const filled = Math.min(100, Math.max(0, num(percent))) / 100
+    this.ops.push(`${TRACK} rg ${x} ${y} ${width} 6 re f`)
+    if (filled > 0) this.ops.push(`${GREEN} rg ${x} ${y} ${Math.round(width * filled)} 6 re f`)
+  }
+  ensure(space) {
+    if (this.y - space >= MARGIN) return
+    this.pages.push(this.ops)
+    this.ops = []
+    this.y = PAGE_H - MARGIN
+  }
+  conference(conference) {
+    const status = conferenceStatus(conference)
+    this.ensure(90)
+    this.text(MARGIN, this.y, conference.label || 'Conference', 17, true)
+    this.text(RIGHT - 70, this.y, pct(conference.percent), 20, true, GREEN)
+    this.y -= 16
+    if (conference.startDate || conference.endDate) {
+      this.text(MARGIN, this.y, `${conference.startDate || '-'} to ${conference.endDate || '-'}`, 10, false, GREY)
+    }
+    this.text(RIGHT - 170, this.y, status.text, 10, true, status.met ? GREEN : AMBER)
+    this.y -= 14
+    this.bar(MARGIN, this.y, RIGHT - MARGIN, conference.percent)
+    this.y -= 24
+    for (const component of conference.components || []) {
+      this.ensure(38)
       const s = componentStatus(component)
-      const width = Math.min(100, Math.max(0, num(component.percent)))
-      return `<tr>
-        <td>${escapeHtml(component.label)}</td>
-        <td class="num">${escapeHtml(componentAmount(component))}</td>
-        <td class="num">${pct(component.percent)}</td>
-        <td><div class="bar"><i style="width:${width}%"></i></div></td>
-        <td class="${s.met ? 'met' : 'not-met'}">${escapeHtml(s.text)}</td>
-      </tr>`
-    })
-    .join('')
-  const dates =
-    conference.startDate || conference.endDate
-      ? `<p class="sub">${escapeHtml(conference.startDate || '—')} to ${escapeHtml(conference.endDate || '—')}</p>`
-      : ''
-  return `<section>
-    <div class="conf-head">
-      <div><h2>${escapeHtml(conference.label)}</h2>${dates}</div>
-      <div class="conf-score"><b>${pct(conference.percent)}</b>
-      <span class="${status.met ? 'met' : 'not-met'}">${escapeHtml(status.text)}</span></div>
-    </div>
-    <table><thead><tr><th>Assignment</th><th class="num">Done / Target</th><th class="num">%</th><th></th><th>Status</th></tr></thead>
-    <tbody>${rows}</tbody></table>
-  </section>`
-}
-
-function reportDocument(title, date, body) {
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
-<style>
-  body{font-family:Manrope,Arial,sans-serif;background:#fff;margin:0;padding:32px;color:#14201a}
-  .sheet{max-width:760px;margin:0 auto;background:#fff;border-radius:20px;padding:40px;box-shadow:0 0 10px #ddd}
-  h1{margin:0;font-size:26px} h2{margin:0;font-size:20px}
-  .sub{color:#5f7268;font-size:13px;margin:4px 0 0}
-  section{margin-top:28px} section:first-of-type{margin-top:20px}
-  .conf-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
-  .conf-score{text-align:right} .conf-score b{display:block;font-size:32px;color:#0a5c40;line-height:1}
-  .conf-score span{font-size:13px;font-weight:700}
-  table{width:100%;border-collapse:collapse;margin-top:12px}
-  th{font-size:12px;text-align:left;color:#5f7268;padding:8px;border-bottom:1px solid #edf2ef}
-  td{padding:11px 8px;border-bottom:1px solid #edf2ef;font-size:14px}
-  td.num,th.num{text-align:right;white-space:nowrap;font-weight:700}
-  .bar{height:8px;background:#e2e8e4;border-radius:99px;overflow:hidden;min-width:90px}
-  .bar i{display:block;height:100%;background:#0a5c40;border-radius:99px}
-  .met{color:#0a5c40;font-weight:700} .not-met{color:#9a6a00;font-weight:700}
-  .foot{margin-top:28px;font-size:12px;color:#5f7268;text-align:center}
-</style></head><body><div class="sheet">
-<h1>${escapeHtml(title)}</h1>
-<p class="sub">Generated ${escapeHtml(date || '')}</p>
-${body}
-<p class="foot">MY DIVINE ASSIGNMENT — HOREMOW Assignment Tracker</p>
-</div></body></html>`
-}
-
-export function buildConferenceReportHTML(data, conference) {
-  return reportDocument(
-    `${conference?.label || 'Conference'} Report`,
-    data?.date,
-    conferenceSection(conference || {}),
-  )
-}
-
-export function buildAllConferencesReportHTML(data) {
-  const conferences = Array.isArray(data?.conferences) ? data.conferences : []
-  const summaryRows = conferences
-    .map((conference) => {
+      this.text(MARGIN, this.y, component.label, 11, true)
+      this.text(230, this.y, componentAmount(component), 11)
+      this.text(365, this.y, pct(component.percent), 11, true, GREEN)
+      this.text(410, this.y, s.text, 9.5, true, s.met ? GREEN : AMBER)
+      this.y -= 10
+      this.bar(MARGIN, this.y, RIGHT - MARGIN, component.percent)
+      this.y -= 22
+    }
+    this.y -= 10
+  }
+  summary(conferences) {
+    this.ensure(40 + conferences.length * 20)
+    this.text(MARGIN, this.y, 'All conferences at a glance', 15, true)
+    this.y -= 22
+    for (const conference of conferences) {
       const status = conferenceStatus(conference)
-      return `<tr><td>${escapeHtml(conference.label)}</td>
-        <td class="num">${pct(conference.percent)}</td>
-        <td class="${status.met ? 'met' : 'not-met'}">${escapeHtml(status.text)}</td></tr>`
+      this.text(MARGIN, this.y, conference.label, 11, true)
+      this.text(365, this.y, pct(conference.percent), 11, true, GREEN)
+      this.text(410, this.y, status.text, 9.5, true, status.met ? GREEN : AMBER)
+      this.y -= 20
+    }
+    this.y -= 12
+  }
+  build() {
+    this.ensure(30)
+    this.text(MARGIN, this.y, 'MY DIVINE ASSIGNMENT - HOREMOW Assignment Tracker', 9, false, GREY)
+    this.pages.push(this.ops)
+    const objects = []
+    const add = (body) => objects.push(body)
+    add('<< /Type /Catalog /Pages 2 0 R >>')
+    const firstPageId = this.logo ? 6 : 5
+    const pageIds = this.pages.map((_, i) => firstPageId + i * 2)
+    add(`<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`)
+    add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
+    add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>')
+    if (this.logo) {
+      add({
+        dict:
+          `<< /Type /XObject /Subtype /Image /Width ${this.logo.width} /Height ${this.logo.height} ` +
+          `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ${this.logo.rgb.length} >>`,
+        bytes: this.logo.rgb,
+      })
+    }
+    const xobject = this.logo ? ' /XObject << /Im1 5 0 R >>' : ''
+    this.pages.forEach((ops, i) => {
+      const contentId = firstPageId + 1 + i * 2
+      add(
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] ` +
+          `/Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xobject} >> /Contents ${contentId} 0 R >>`,
+      )
+      const stream = ops.join('\n')
+      add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`)
     })
-    .join('')
-  const summary = `<section><h2>All conferences at a glance</h2>
-    <table><thead><tr><th>Conference</th><th class="num">%</th><th>Target</th></tr></thead>
-    <tbody>${summaryRows}</tbody></table></section>`
-  return reportDocument(
-    'All Conferences Report',
-    data?.date,
-    summary + conferences.map(conferenceSection).join(''),
-  )
+    const enc = new TextEncoder()
+    const chunks = []
+    let length = 0
+    const push = (chunk) => {
+      const bytes = typeof chunk === 'string' ? enc.encode(chunk) : chunk
+      chunks.push(bytes)
+      length += bytes.length
+    }
+    push('%PDF-1.4\n')
+    const offsets = []
+    objects.forEach((body, i) => {
+      offsets.push(length)
+      if (typeof body === 'string') {
+        push(`${i + 1} 0 obj\n${body}\nendobj\n`)
+      } else {
+        push(`${i + 1} 0 obj\n${body.dict}\nstream\n`)
+        push(body.bytes)
+        push('\nendstream\nendobj\n')
+      }
+    })
+    const xref = length
+    let tail = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+    for (const offset of offsets) tail += `${String(offset).padStart(10, '0')} 00000 n \n`
+    tail += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`
+    push(tail)
+    const pdf = new Uint8Array(length)
+    let at = 0
+    for (const chunk of chunks) {
+      pdf.set(chunk, at)
+      at += chunk.length
+    }
+    return pdf
+  }
+}
+
+export function buildConferenceReportPDF(data, conference, logo = null) {
+  const report = new PdfReport(`${conference?.label || 'Conference'} Report`, data?.date, logo)
+  report.conference(conference || {})
+  return report.build()
+}
+
+export function buildAllConferencesReportPDF(data, logo = null) {
+  const conferences = Array.isArray(data?.conferences) ? data.conferences : []
+  const report = new PdfReport('All Conferences Report', data?.date, logo)
+  report.summary(conferences)
+  for (const conference of conferences) report.conference(conference)
+  return report.build()
 }
 
 export function reportFilename(conference, date = new Date()) {
@@ -147,5 +228,5 @@ export function reportFilename(conference, date = new Date()) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
-  return `horemow-${slug || 'all-conferences'}-report-${stamp}.html`
+  return `horemow-${slug || 'all-conferences'}-report-${stamp}.pdf`
 }

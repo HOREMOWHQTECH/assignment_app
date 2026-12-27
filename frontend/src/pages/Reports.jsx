@@ -2,9 +2,10 @@ import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
 import { useReportSummary } from '../api/reports.js'
 import { pctText } from '../lib/format.js'
+import logoUrl from '../assets/horemow_logo.png'
 import {
-  buildAllConferencesReportHTML,
-  buildConferenceReportHTML,
+  buildAllConferencesReportPDF,
+  buildConferenceReportPDF,
   componentAmount,
   componentStatus,
   conferenceStatus,
@@ -15,14 +16,42 @@ import {
 // a man never receives Women), each area once with done/target, %
 // and target met / not yet met. Download one conference, or all
 // conferences in a single file to see every performance at once.
-function saveHtml(html, filename) {
-  const blob = new Blob([html], { type: 'text/html' })
+function savePdf(bytes, filename) {
+  const blob = new Blob([bytes], { type: 'application/pdf' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
   a.download = filename
   a.click()
   URL.revokeObjectURL(url)
+}
+
+// Decode the HOREMOW logo to raw RGB for the PDF sheet header.
+// Any failure just downloads the sheet without the mark.
+async function loadLogoRgb() {
+  try {
+    const img = new Image()
+    img.src = logoUrl
+    await img.decode()
+    const size = Math.min(200, img.naturalWidth || 100)
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, size, size)
+    ctx.drawImage(img, 0, 0, size, size)
+    const { data } = ctx.getImageData(0, 0, size, size)
+    const rgb = new Uint8Array(size * size * 3)
+    for (let i = 0, j = 0; i < data.length; i += 4, j += 3) {
+      rgb[j] = data[i]
+      rgb[j + 1] = data[i + 1]
+      rgb[j + 2] = data[i + 2]
+    }
+    return { width: size, height: size, rgb }
+  } catch {
+    return null
+  }
 }
 
 export default function Reports() {
@@ -49,15 +78,18 @@ export default function Reports() {
     <AppShell title="Official Report">
       <main className="ui-page report-page">
         <div className="report-top">
-          <div>
+          <div className="report-title">
+            <div className="logo report-logo" aria-hidden="true" />
+            <div>
             <h2 className="ui-page-title">My Report</h2>
             <p className="ui-page-sub">{data.date} · Overall {pctText(data.overall)}</p>
+            </div>
           </div>
           {conferences.length > 0 && (
             <button
               className="btn pri"
               type="button"
-              onClick={() => saveHtml(buildAllConferencesReportHTML(data), reportFilename(null))}
+              onClick={async () => savePdf(buildAllConferencesReportPDF(data, await loadLogoRgb()), reportFilename(null))}
             >
               <Icon name="plus" /> Download all conferences
             </button>
@@ -106,8 +138,11 @@ export default function Reports() {
               <button
                 className="btn out report-download"
                 type="button"
-                onClick={() =>
-                  saveHtml(buildConferenceReportHTML(data, conference), reportFilename(conference))
+                onClick={async () =>
+                  savePdf(
+                    buildConferenceReportPDF(data, conference, await loadLogoRgb()),
+                    reportFilename(conference),
+                  )
                 }
               >
                 <Icon name="plus" /> Download {conference.label} report

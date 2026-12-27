@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  buildAllConferencesReportHTML,
-  buildConferenceReportHTML,
+  buildAllConferencesReportPDF,
+  buildConferenceReportPDF,
   componentAmount,
   componentStatus,
   conferenceStatus,
@@ -50,32 +50,48 @@ test('component status and prayer hours display', () => {
   assert.equal(componentStatus(general.components[2]).text, 'No target set')
 })
 
-test('per-conference download shows that conference only, with met status', () => {
-  const html = buildConferenceReportHTML(data, women)
-  assert.match(html, /Women Conference Report/)
-  assert.match(html, /Target met/)
-  assert.match(html, /95h \/ 95h/)
-  assert.doesNotMatch(html, /General Conference/)
+const asText = (bytes) => Buffer.from(bytes).toString('latin1')
+
+test('per-conference download is a PDF of that conference only, with met status', () => {
+  const pdf = buildConferenceReportPDF(data, women)
+  const text = asText(pdf)
+  assert.match(text, /^%PDF-1\.4/)
+  assert.match(text, /Women Conference Report/)
+  assert.match(text, /Target met/)
+  assert.match(text, /95h \/ 95h/)
+  assert.doesNotMatch(text, /General Conference/)
+  assert.match(text, /%%EOF$/)
 })
 
-test('all-conferences download shows every conference performance at once', () => {
-  const html = buildAllConferencesReportHTML(data)
-  assert.match(html, /All conferences at a glance/)
-  assert.match(html, /Women Conference/)
-  assert.match(html, /General Conference/)
-  assert.match(html, /42\.5%/)
-  assert.match(html, /Not yet met/)
+test('all-conferences PDF shows every conference performance at once', () => {
+  const text = asText(buildAllConferencesReportPDF(data))
+  assert.match(text, /^%PDF-1\.4/)
+  assert.match(text, /All conferences at a glance/)
+  assert.match(text, /Women Conference/)
+  assert.match(text, /General Conference/)
+  assert.match(text, /42\.5%/)
+  assert.match(text, /Not yet met/)
 })
 
-test('labels are escaped and filenames are per conference', () => {
-  const evil = { ...general, label: '<script>x</script>' }
-  assert.doesNotMatch(buildConferenceReportHTML(data, evil), /<script>x/)
+test('HOREMOW logo embeds in the PDF sheet header when supplied', () => {
+  const logo = { width: 2, height: 2, rgb: new Uint8Array(12).fill(0x0a) }
+  const text = asText(buildConferenceReportPDF(data, women, logo))
+  assert.match(text, /\/Subtype \/Image/)
+  assert.match(text, /\/Im1 Do/)
+  // xref offset must point at the xref table even with binary logo bytes
+  const startxref = Number(text.match(/startxref\n(\d+)/)[1])
+  assert.equal(text.slice(startxref, startxref + 4), 'xref')
+})
+
+test('labels are escaped and filenames are per-conference PDFs', () => {
+  const evil = { ...general, label: 'General (x) \\ y' }
+  assert.match(asText(buildConferenceReportPDF(data, evil)), /General \\\(x\\\)/)
   assert.equal(
     reportFilename(women, new Date('2026-12-27T00:00:00Z')),
-    'horemow-women-report-2026-12-27.html',
+    'horemow-women-report-2026-12-27.pdf',
   )
   assert.equal(
     reportFilename(null, new Date('2026-12-27T00:00:00Z')),
-    'horemow-all-conferences-report-2026-12-27.html',
+    'horemow-all-conferences-report-2026-12-27.pdf',
   )
 })
