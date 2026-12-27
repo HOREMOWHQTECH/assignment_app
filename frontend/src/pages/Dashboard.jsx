@@ -4,6 +4,7 @@ import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
 import { DashboardSkeleton } from '../components/Skeleton.jsx'
 import { useDashboard } from '../api/dashboard.js'
+import { useChallenges, useChallengeCheckIn } from '../api/challenges.js'
 import { errorMessage } from '../api/client.js'
 import { useTheme } from '../theme/ThemeContext.jsx'
 import { goalPointsText, pctTextOneDecimal, withSuffix } from '../lib/format.js'
@@ -32,6 +33,8 @@ const clampPercent = (value) =>
 export default function Dashboard() {
   const [selection, setSelection] = useState('general')
   const { data, isLoading, error, refetch } = useDashboard({ event: selection })
+  const { data: challenges } = useChallenges({ event: selection })
+  const checkIn = useChallengeCheckIn()
   const { toggleTheme } = useTheme()
 
   const filters = data?.filters?.events || []
@@ -217,6 +220,45 @@ export default function Dashboard() {
                   </div>
                 </section>
               </div>
+
+              <section className="dash-main-block" aria-label="Challenges">
+                <h2 className="dash-main-title">Challenges</h2>
+                <div className="dash-main-card">
+                  {[['daily', 'Daily Challenge'], ['weekly', 'Weekly Challenge']].map(([kind, badge]) => {
+                    const challenge = challenges?.[kind]
+                    if (!challenge) return null
+                    const pct = kind === 'daily'
+                      ? Math.min(100, Math.round((challenge.progress / Math.max(1, challenge.targetValue)) * 100))
+                      : Math.min(100, challenge.pct || 0)
+                    return (
+                      <article key={kind} className="dash-main-conf" aria-label={`${badge}: ${challenge.title}`}>
+                        <span className="dash-main-tile"><Icon name={challenge.icon || 'star'} /></span>
+                        <span className="dash-main-conf-body">
+                          <span className="dash-main-conf-top">
+                            <span className="dash-main-conf-label">{challenge.title}</span>
+                            <strong>{challenge.done ? 'Done' : `${pct}%`}</strong>
+                          </span>
+                          <span className="dash-main-track" aria-hidden="true"><i style={{ width: `${pct}%` }} /></span>
+                          <span className="dash-main-conf-days">{badge} · {challenge.label}</span>
+                        </span>
+                        <button
+                          type="button"
+                          className="btn pri sm"
+                          disabled={challenge.done || checkIn.isPending}
+                          onClick={() => checkIn.mutate(kind)}
+                        >
+                          {challenge.done ? 'Completed' : 'Check in'}
+                        </button>
+                      </article>
+                    )
+                  })}
+                  {!challenges && <p className="dash-main-empty">Loading challenges…</p>}
+                  <p className="dash-main-empty">
+                    <Link to="/challenges">Open all challenges</Link>
+                    {challenges ? ` · ${challenges.streak ?? 0} day challenge streak` : ''}
+                  </p>
+                </div>
+              </section>
             </>
           )}
         </div>
@@ -224,3 +266,4 @@ export default function Dashboard() {
     </AppShell>
   )
 }
+

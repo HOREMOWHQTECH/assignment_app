@@ -12,6 +12,7 @@ import { getConfig } from './config.js'
 import { targetPercent } from './guards.js'
 import { overallAssignmentPercent } from './kpi.js'
 import { computeTargets2027 } from './targets2027.js'
+import { streakFromDates } from './streak.js'
 
 function grade(progress) {
   if (progress >= 90) return 'Excellent'
@@ -22,20 +23,33 @@ function grade(progress) {
 }
 
 export async function computeStreak(userId) {
-  const logs = await Log.find({ user: userId }).sort({ loggedAt: -1 }).select('loggedAt').lean()
-  if (!logs.length) return 0
-
-  const days = new Set(logs.map((log) => new Date(log.loggedAt).toISOString().slice(0, 10)))
-  const cursor = new Date()
-  cursor.setUTCHours(0, 0, 0, 0)
-  if (!days.has(cursor.toISOString().slice(0, 10))) cursor.setUTCDate(cursor.getUTCDate() - 1)
-
-  let streak = 0
-  while (days.has(cursor.toISOString().slice(0, 10))) {
-    streak += 1
-    cursor.setUTCDate(cursor.getUTCDate() - 1)
-  }
-  return streak
+  // Real activity across every assignment, not only quick-log rows:
+  // prayer, messages, fasting, souls, book reading, Bible reading, logs.
+  const [logs, sessions, messages, fasts, souls, bookDocs, bibleDoc] = await Promise.all([
+    Log.find({ user: userId }).select('loggedAt').lean(),
+    PrayerSession.find({ user: userId }).select('date').lean(),
+    Message.find({ user: userId }).select('date').lean(),
+    FastingEntry.find({ user: userId }).select('date').lean(),
+    Soul.find({ user: userId }).select('date').lean(),
+    BookProgress.find({ user: userId }).select('lastRead highlights updatedAt percent').lean(),
+    BibleProgress.findOne({ user: userId }).select('recent updatedAt entries commentaryEntries').lean(),
+  ])
+  const dates = [
+    ...logs.map((d) => d.loggedAt),
+    ...sessions.map((d) => d.date),
+    ...messages.map((d) => d.date),
+    ...fasts.map((d) => d.date),
+    ...souls.map((d) => d.date),
+    ...bookDocs.flatMap((d) => [
+      d.percent > 0 ? d.lastRead : null,
+      ...(d.highlights || []).map((h) => h.createdAt),
+    ]),
+    ...(bibleDoc?.recent || []).map((r) => r.at),
+    ...(bibleDoc?.entries?.length || bibleDoc?.commentaryEntries?.length
+      ? [bibleDoc.updatedAt]
+      : []),
+  ].filter(Boolean)
+  return streakFromDates(dates)
 }
 
 // 2027 assignment report. Conference KPI, assignments and categories
@@ -234,3 +248,4 @@ export async function computeReport(userId, filterKey = null) {
 }
 
 export { EVENT_KEYS }
+
