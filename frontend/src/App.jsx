@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { Component, useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext.jsx'
 import Dashboard from './pages/Dashboard.jsx'
@@ -116,11 +116,48 @@ function ScrollManager() {
   return null
 }
 
+// A render crash on one page must never leave a blank screen with no
+// way back (Admin portal did exactly that). Show a clean fallback
+// with Back / Reload; keyed by pathname so navigating resets it.
+class PageErrorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { failed: false }
+  }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <main className="ui-page">
+        <section className="ui-card">
+          <p className="ui-note">Something went wrong loading this page.</p>
+          <div style={{ display: 'flex', gap: 10, padding: '0 14px 18px', flexWrap: 'wrap' }}>
+            <button className="btn pri" type="button" onClick={() => window.history.back()}>
+              Go back
+            </button>
+            <button className="btn out" type="button" onClick={() => window.location.reload()}>
+              Reload page
+            </button>
+          </div>
+        </section>
+      </main>
+    )
+  }
+}
+
+function BoundaryByRoute({ children }) {
+  const location = useLocation()
+  return <PageErrorBoundary key={location.pathname}>{children}</PageErrorBoundary>
+}
+
 export default function App() {
   return (
     <>
     <ScrollManager />
     <InstallPrompt />
+    <BoundaryByRoute>
     <Routes>
       <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
       <Route path="/register" element={<GuestOnly><Register /></GuestOnly>} />
@@ -146,6 +183,7 @@ export default function App() {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </BoundaryByRoute>
     </>
   )
 }

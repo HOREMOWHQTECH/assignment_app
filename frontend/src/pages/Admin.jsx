@@ -39,6 +39,7 @@ function Section({ title, sub, children }) {
 function Targets2027Editor({ value, bibleBooks, onSave, onError }) {
   const [draft, setDraft] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [rawLists, setRawLists] = useState({})
   useEffect(() => {
     if (value && Object.keys(value).length && !draft) setDraft(structuredClone(value))
   }, [value, draft])
@@ -52,11 +53,10 @@ function Targets2027Editor({ value, bibleBooks, onSave, onError }) {
   const numOrNull = (text) => (text === '' ? null : Math.max(0, parseInt(text, 10) || 0))
   const num = (text) => Math.max(0, parseInt(text, 10) || 0)
   const titles = (text) => text.split('\n').map((t) => t.trim()).filter(Boolean)
-  const [rawLists, setRawLists] = useState({})
-  const listText = (key) => rawLists[key] ?? draft.books[key].join('\n')
+  const listText = (key) => rawLists[key] ?? (draft.books?.[key] || []).join('\n')
   const setList = (key, text) => {
     setRawLists((raw) => ({ ...raw, [key]: text }))
-    set({ books: { ...draft.books, [key]: titles(text) } })
+    set({ books: { ...(draft.books || {}), [key]: titles(text) } })
   }
 
   const save = async () => {
