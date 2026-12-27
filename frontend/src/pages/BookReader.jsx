@@ -530,13 +530,17 @@ export function PhysicalBookReader({
       return
     }
     if (p !== shownPage) {
-      if (prefersReducedMotion) {
+      const entryReady = Boolean(queryClient.getQueryData(['book-reader-page', endpoint, p])?.text)
+      if (prefersReducedMotion || !entryReady) {
+        // Never flip to a page whose text has not arrived — that was
+        // the blank screen on Prev/Next. Adopt it directly; the
+        // previous page stays visible until this data lands.
         setShownPage(p)
       } else {
         setFlip({ dir: p > shownPage ? 1 : -1, from: shownPage, to: p })
       }
     }
-  }, [flip, isRemoteMode, prefersReducedMotion, remoteData, shownPage])
+  }, [endpoint, flip, isRemoteMode, prefersReducedMotion, queryClient, remoteData, shownPage])
 
   // Persist remote position + notify progress once a page is actually shown
   const onRemotePageChangeRef = useRef(onRemotePageChange)
@@ -710,6 +714,15 @@ export function PhysicalBookReader({
     [allHighlights, area, bookTitle, faceQuotesFor, fontSize, isRecomputing, isRemoteMode, lang, remoteEntryFor, removeHighlight, runningHeads, samplePageFor, t],
   )
 
+  // Watchdog: if the flip animation is interrupted (tab switch,
+  // resize, reduced-motion change) onAnimationComplete may never
+  // fire, leaving a blank/stuck leaf. Force-finish shortly after.
+  useEffect(() => {
+    if (!flip) return undefined
+    const id = setTimeout(() => finishFlipRef.current?.(), FLIP_MS + 250)
+    return () => clearTimeout(id)
+  }, [flip])
+
   const finishFlip = useCallback(() => {
     const current = flipRef.current
     if (!current) return
@@ -720,6 +733,9 @@ export function PhysicalBookReader({
       commitSamplePage(current.to)
     }
   }, [commitSamplePage, isRemoteMode])
+
+  const finishFlipRef = useRef(null)
+  finishFlipRef.current = finishFlip
 
   const goToSample = useCallback(
     (idx) => {
@@ -1114,7 +1130,7 @@ export function PhysicalBookReader({
             <div className="m-0 text-[13px] font-semibold tabular-nums">
               Page {currentLabel} / {totalLabel}
             </div>
-            <div className="text-[11px] opacity-60">{statusLine}</div>
+            <div className="hidden text-[11px] opacity-60 sm:block">{statusLine}</div>
           </div>
           <button type="button" className={btnCls} onClick={handleNext} disabled={!canGoNext || isBusy} aria-label="Next page">
             <span className="hidden sm:inline">Next</span>
@@ -1125,7 +1141,7 @@ export function PhysicalBookReader({
         {/* Controls strip: chapters, font size, drop cap, theme */}
         <div
           className={[
-            'reader-mobile-chrome flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5 sm:px-4',
+            'reader-controls-strip hidden flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5 sm:flex sm:px-4',
             t.border,
             'bg-inherit',
           ].join(' ')}
@@ -1255,7 +1271,7 @@ export function PhysicalBookReader({
         {/* Reading surface with 3D page-flip */}
         <div
           ref={articleRef}
-          className="relative min-h-0 flex-1 overflow-hidden"
+          className="reader-reading-surface relative min-h-0 flex-1 overflow-hidden"
           style={{ perspective: '1600px', touchAction: 'pan-y pinch-zoom' }}
           onMouseUp={applySelection}
           onMouseDown={() => setHlPop(null)}
@@ -1314,7 +1330,7 @@ export function PhysicalBookReader({
         {/* Bottom bar: Previous / X of N / Next */}
         <div
           className={[
-            'reader-mobile-chrome sticky bottom-0 z-10 flex items-center justify-between gap-2 border-t px-3 py-2.5 backdrop-blur sm:px-4 pb-[calc(10px+env(safe-area-inset-bottom))]',
+            'reader-mobile-chrome sticky bottom-0 z-10 hidden items-center justify-between gap-2 border-t px-3 py-2.5 backdrop-blur sm:flex sm:px-4 pb-[calc(10px+env(safe-area-inset-bottom))]',
             t.border,
             'bg-inherit',
           ].join(' ')}

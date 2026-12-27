@@ -1,5 +1,5 @@
 /**
- * Floating audio-reader bar: play/pause, stop, speed, pitch and voice picker.
+ * Floating audio-reader bar: play/pause, stop and speed. Voice/language always device default — no picker (unsupported selections looped pages)..
  * Rendered only when the browser supports speechSynthesis. Designed to sit
  * above the reading surface without taking layout space.
  */
@@ -66,36 +66,6 @@ export default function SpeechBar({ speech, active, onToggle, onStop, className 
         </select>
       </label>
 
-      <label className="hidden items-center gap-1 text-[10px] font-bold uppercase tracking-wide opacity-60 sm:flex">
-        Pitch
-        <select
-          className={selectCls}
-          value={speech.pitch}
-          onChange={(e) => speech.updatePitch(Number(e.target.value))}
-          aria-label="Voice pitch"
-        >
-          {speech.pitchOptions.map((p) => (
-            <option key={p} value={p}>{p}</option>
-          ))}
-        </select>
-      </label>
-
-      <label className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide opacity-60">
-        Voice
-        <select
-          className={selectCls}
-          value={speech.voiceURI}
-          onChange={(e) => speech.updateVoice(e.target.value)}
-          aria-label="Voice"
-        >
-          <option value="">Default</option>
-          {speech.voices.map((v) => (
-            <option key={v.voiceURI} value={v.voiceURI}>
-              {v.name.replace(/Microsoft |Google /, '')} ({v.lang})
-            </option>
-          ))}
-        </select>
-      </label>
     </div>
   )
 }

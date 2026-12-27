@@ -85,6 +85,7 @@ export default function PdfImageReader({
   const wrapRef = useRef(null)
   const docRef = useRef(null)
   const renderTaskRef = useRef(null)
+  const renderSeqRef = useRef(0)
   const imageUrlRef = useRef(null)
   const touchRef = useRef(null)
   const notifiedRef = useRef(null)
@@ -349,6 +350,7 @@ export default function PdfImageReader({
     const doc = docRef.current
     if (!doc || status !== 'ready') return undefined
     let active = true
+    const seq = (renderSeqRef.current += 1)
     setRendering(true)
 
     ;(async () => {
@@ -438,7 +440,11 @@ export default function PdfImageReader({
 
     return () => {
       active = false
-      try { renderTaskRef.current?.cancel() } catch { /* already done */ }
+      // Only cancel if no newer page render has taken over — cancelling
+      // the newest task on rapid Prev/Next left a blank page.
+      if (renderSeqRef.current === seq) {
+        try { renderTaskRef.current?.cancel() } catch { /* already done */ }
+      }
     }
   }, [docVersion, effectiveScale, fileEndpoint, page, status])
 
@@ -763,7 +769,7 @@ export default function PdfImageReader({
         )}
       </div>
 
-      <div className="reader-meta" aria-live="polite">
+      <div className="reader-mobile-chrome reader-meta" aria-live="polite">
         <span>{totalPages ? `Page ${page} / ${totalPages}` : ' '}</span>
         {totalPages > 0 && <span>{Math.round((page / totalPages) * 100)}%</span>}
       </div>

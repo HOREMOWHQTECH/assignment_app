@@ -373,3 +373,44 @@
   font-weight: 700;
   color: #9ca3af;
 }
+
+/* Focus mode (mobile): true full screen, book centred vertically and
+   horizontally, only Exit Focus visible. */
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .reader-focus-mobile {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100dvw !important;
+    height: 100dvh !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    overflow: hidden !important;
+    background: #fff;
+  }
+  .reader-focus-mobile > section,
+  .reader-focus-mobile .reader-focus-mobile-content {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    height: 100% !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    margin: 0 auto !important;
+  }
+  .reader-focus-mobile .reader-reading-surface {
+    width: 100% !important;
+    height: 100% !important;
+  }
+  .reader-focus-mobile .reader-focus-mobile-page,
+  .reader-focus-mobile .reader-page-img {
+    display: block !important;
+    margin: auto !important;
+    max-width: 100dvw !important;
+    max-height: 100dvh !important;
+    width: auto !important;
+    height: auto !important;
+    object-fit: contain !important;
+  }
+}
