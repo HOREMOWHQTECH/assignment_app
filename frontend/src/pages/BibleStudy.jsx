@@ -125,7 +125,11 @@ export default function BibleStudy() {
   // gender-filtered: a man never receives Women). Report rows first;
   // assignment milestones from the Bible API as the live fallback.
   const { data: report, isLoading: reportLoading } = useReportSummary()
-  const reportRows = componentKpiRows(report?.conferences, 'bible', (entry) => entry.rangeLabel)
+  const reportRows = componentKpiRows(
+    report?.conferences,
+    scope === 'commentary' ? 'commentary' : 'bible',
+    (entry) => entry.rangeLabel,
+  )
   const kpiRows = reportRows.length
     ? reportRows
     : (assignment?.milestones || []).map((m) => ({

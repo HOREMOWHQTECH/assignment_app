@@ -12,8 +12,7 @@ function ReaderBack({ to, className, label, children }) {
   const navigate = useNavigate()
   const goBack = () => {
     document.body.style.overflow = ''
-    if (window.history.state && window.history.state.idx > 0) navigate(-1)
-    else navigate(to)
+    navigate(to)
   }
   return (
     <button type="button" className={className} aria-label={label} onClick={goBack}>
@@ -83,7 +82,7 @@ export default function CommentaryReader() {
   // (back / title / theme), actions row with Focus, PdfImageReader.
   // Focus mode is full-screen and centred on mobile (bookReader.css).
   return (
-    <AppShell bare>
+    <AppShell bare hideBottomNav>
       <main style={{ paddingBottom: 12 }}>
         <div className="reader-wrap">
           {!focusMode && (

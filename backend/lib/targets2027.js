@@ -434,6 +434,18 @@ export function computeTargets2027({
         audioNote: config.audio?.note || '',
         listenRepeats: config.audio?.listenRepeats ?? 3,
       }),
+      // Leaders' Bible commentary, ticked book-by-book over the same
+      // range, is a scored component of its own: completing a
+      // commentary book adds to the conference percentage (equal
+      // weight, lib/kpi.js). Members never receive this component.
+      ...(Boolean(config.commentaryForLeaders) && isLeader
+        ? [component('commentary', 'Bible Commentary', commentaryLogged, range.chapters, 'chapters', {
+            from: conference.bibleFrom || '',
+            to: conference.bibleTo || '',
+            rangeLabel: `${conference.bibleFrom || ''}–${conference.bibleTo || ''}`,
+            books: rangeBooks(commentaryDone),
+          })]
+        : []),
       component('souls', 'Soul Winning', soulLogged, derivedSoulTarget(config, key), 'souls', {
         abiding,
       }),

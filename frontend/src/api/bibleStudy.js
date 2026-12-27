@@ -134,12 +134,14 @@ export function useBibleProgress() {
               ? { ...old, assignment: applyBibleAssignmentDelta(old.assignment, change, scope) }
               : old,
           )
-          if (scope === 'bible') {
-            applyKpiDelta(queryClient, 'bible', bibleDelta(change, scope))
-          } else {
-            // Commentary moves its sub-progress + assignment row only.
-            applyKpiDelta(queryClient, 'bible', bibleDelta(change, scope))
-          }
+          // Bible ticks move the Bible component; leaders' commentary
+          // ticks move the commentary component — both add to the
+          // conference percentage in the same frame (optimistic).
+          applyKpiDelta(
+            queryClient,
+            scope === 'commentary' ? 'commentary' : 'bible',
+            bibleDelta(change, scope),
+          )
         },
       )
     },

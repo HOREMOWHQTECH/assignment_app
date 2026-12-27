@@ -46,8 +46,7 @@ function ReaderBack({ to, className, label, children }) {
   const navigate = useNavigate()
   const goBack = () => {
     document.body.style.overflow = ''
-    if (window.history.state && window.history.state.idx > 0) navigate(-1)
-    else navigate(to)
+    navigate(to)
   }
   return (
     <button type="button" className={className} aria-label={label} onClick={goBack}>
@@ -1611,7 +1610,7 @@ export default function BookReader() {
   )
 
   return (
-    <AppShell bare>
+    <AppShell bare hideBottomNav>
       <main className="reader-main">
         {readerNode}
       </main>

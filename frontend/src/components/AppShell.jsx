@@ -16,7 +16,7 @@ export const DRAWER_MAX_WIDTH = 1179
 const isDrawerWidth = () =>
   typeof window !== 'undefined' && window.innerWidth <= DRAWER_MAX_WIDTH
 
-export default function AppShell({ children, bare = false, title = '', subtitle = '', headerActions = null }) {
+export default function AppShell({ children, bare = false, hideBottomNav = false, title = '', subtitle = '', headerActions = null }) {
   // collapsed = sidebar hidden. In drawer widths that means the drawer is
   // closed; on desktop it means the icon rail.
   const [collapsed, setCollapsed] = useState(() => isDrawerWidth())
@@ -146,7 +146,7 @@ export default function AppShell({ children, bare = false, title = '', subtitle 
         )}
         {children}
       </div>
-      <BottomNav />
+      {!hideBottomNav && <BottomNav />}
       <VoiceAssistant />
     </div>
   )

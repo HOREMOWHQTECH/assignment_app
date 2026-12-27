@@ -331,8 +331,9 @@ export function computeConferenceKpis({
 
 // Overall assignment performance (dashboard hero + each conference %).
 //
-// Formula: equal-weighted mean of the six 2027 assignment components —
-// prayers, fasting, books, messages, bible, souls — where each
+// Formula: equal-weighted mean of the 2027 assignment components —
+// prayers, fasting, books, messages, bible, souls, plus Bible
+// commentary for leaders (members have no commentary component) — where each
 // component percent is min(100, logged/target x 100) and components
 // with no Admin target (percent null) are excluded, never scored 0.
 // Equal weights stop large-unit components (prayer minutes, Bible
@@ -348,6 +349,7 @@ export const OVERALL_COMPONENT_WEIGHTS = {
   books: 1,
   messages: 1,
   bible: 1,
+  commentary: 1,
   souls: 1,
 }
 

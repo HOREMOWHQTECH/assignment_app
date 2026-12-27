@@ -213,17 +213,17 @@ export async function computeReport(userId, filterKey = null) {
       unit: 'chapters',
       lastLoggedAt: bibleDoc?.updatedAt ? new Date(bibleDoc.updatedAt).toISOString() : null,
     }),
-    ...(result.isLeader && sel('bible').commentary
+    ...(result.isLeader && sel('commentary').target
       ? [{
           key: 'commentary',
-          label: 'Commentary (leaders)',
+          label: 'Bible Commentary (leaders)',
           path: '/bible-study',
-          logged: sel('bible').commentary.logged,
-          target: sel('bible').commentary.target,
-          remaining: sel('bible').commentary.remaining,
+          logged: sel('commentary').logged,
+          target: sel('commentary').target,
+          remaining: sel('commentary').remaining,
           unit: 'chapters',
-          percent: sel('bible').commentary.percent,
-          statusText: simpleStatus(sel('bible').commentary),
+          percent: sel('commentary').percent,
+          statusText: simpleStatus(sel('commentary')),
           lastLoggedAt: bibleDoc?.updatedAt ? new Date(bibleDoc.updatedAt).toISOString() : null,
         }]
       : []),

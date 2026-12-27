@@ -127,7 +127,7 @@ test('Bible % counts in conference % and dashboard overall (hero)', () => {
   assert.equal(done.conferences.find((c) => c.key === 'general').percent, 16.7)
 })
 
-test('leaders commentary is separate progress, never mirrored, not in overall', () => {
+test('leaders commentary is separate progress, never mirrored, and adds to conference %', () => {
   const bibleEntries = applyBookCompletion([], canonicalBook('Proverbs'), true)
   const commentaryEntries = applyBookCompletion([], canonicalBook('Ecclesiastes'), true)
   const result = computeTargets2027({
@@ -141,6 +141,23 @@ test('leaders commentary is separate progress, never mirrored, not in overall', 
   assert.deepEqual(
     [bible.commentary.logged, bible.commentary.target, bible.commentary.percent],
     [12, 222, 5],
+  )
+  // Commentary is its own scored component for leaders: ticking a
+  // commentary book book-by-book adds to the conference percentage.
+  const general = result.conferences.find((c) => c.key === 'general')
+  const commentary = general.components.find((c) => c.key === 'commentary')
+  assert.deepEqual([commentary.logged, commentary.target, commentary.percent], [12, 222, 5])
+  assert.equal(commentary.books.find((b) => b.name === 'Ecclesiastes').complete, true)
+  const withoutCommentary = computeTargets2027({ user: leader, bibleEntries, now: NOW })
+  assert.ok(
+    general.percent > withoutCommentary.conferences.find((c) => c.key === 'general').percent,
+    'commentary completion raises conference %',
+  )
+  // Members never receive the commentary component.
+  const member = computeTargets2027({ user: man, bibleEntries, commentaryEntries, now: NOW })
+  assert.equal(
+    member.conferences[0].components.some((c) => c.key === 'commentary'),
+    false,
   )
   assert.equal(bible.books.find((b) => b.name === 'Proverbs').complete, true)
   assert.equal(bible.commentary.books.find((b) => b.name === 'Proverbs').done, 0)

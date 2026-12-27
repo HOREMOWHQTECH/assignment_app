@@ -96,10 +96,12 @@ const ASSIGNMENT_KEY = {
   books: 'book-reading',
   messages: 'messages',
   bible: 'bible-reading',
+  commentary: 'commentary',
   souls: 'soul-winning',
 }
 const CATEGORY_NAME = {
   bible: 'Bible Study',
+  commentary: 'Bible Commentary',
   books: 'Books',
   messages: 'Messages',
   souls: 'Soul Winning',
@@ -343,10 +345,11 @@ export function booksDelta(title, sign) {
 // change: { book, chapterDelta } for a chapter cycle, or
 // { book, completed } for mark-complete/unmark (delta from the
 // component's own per-book done counts). scope 'commentary' moves the
-// commentary sub-progress only, never the Bible component percent.
+// leaders' commentary component (and so the conference percentage),
+// never the Bible component itself.
 export function bibleDelta(change, scope = 'bible') {
   return (conference, entry) => {
-    const source = scope === 'commentary' ? entry.commentary : entry
+    const source = scope === 'commentary' && entry.key !== 'commentary' ? entry.commentary : entry
     if (!source) return 0
     const bookRow = (source.books || entry.books || []).find((b) => b.name === change.book)
     if (!bookRow) return 0
@@ -368,7 +371,8 @@ export function bibleDelta(change, scope = 'bible') {
         complete: done >= b.chapters,
       }
     })
-    if (scope === 'commentary') {
+    if (scope === 'commentary' && entry.key !== 'commentary') {
+      // Older cached shape: commentary as Bible sub-progress only.
       const logged = Math.max(0, (source.logged || 0) + delta)
       return {
         delta: 0,

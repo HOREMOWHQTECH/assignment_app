@@ -228,3 +228,34 @@ test('optimistic rollback: snapshot restores KPI + list exactly on failure', asy
   assert.equal(msg(store.get(keyOf(['reports', 'summary'])), 'general').logged, 0)
   assert.deepEqual(store.get(keyOf(['messages'])).entries, [])
 })
+
+test('optimistic leaders commentary: ticking a book complete adds to conference %', () => {
+  const data = {
+    conferences: [{
+      key: 'general', label: 'General', startDate: '2027-12-14', percent: 0,
+      components: [
+        component('bible', 0, 222, { books: [{ name: 'Proverbs', chapters: 31, done: 0, remaining: 31, percent: 0, complete: false }] }),
+        component('commentary', 0, 222, { books: [{ name: 'Proverbs', chapters: 31, done: 0, remaining: 31, percent: 0, complete: false }] }),
+      ],
+    }],
+    heroPercent: 0,
+    overall: 0,
+    assignments: [{ key: 'commentary', label: 'Bible Commentary (leaders)', logged: 0, target: 222, remaining: 222, percent: 0, statusText: 'Not logged' }],
+    categories: [{ name: 'Bible Commentary', done: 0, target: 222, pct: 0, percent: 0, rows: [{ key: 'general', logged: 0, target: 222, p: 0, percent: 0 }] }],
+  }
+  const next = applyReportDelta(data, 'commentary', bibleDelta({ book: 'Proverbs', completed: true }, 'commentary'))
+  const general = next.conferences[0]
+  const commentary = general.components.find((c) => c.key === 'commentary')
+  assert.equal(commentary.logged, 31)
+  assert.equal(commentary.percent, 14)
+  assert.equal(commentary.books[0].complete, true)
+  // Bible component untouched; conference + hero % move optimistically.
+  assert.equal(general.components.find((c) => c.key === 'bible').logged, 0)
+  assert.equal(general.percent, 7)
+  assert.equal(next.heroPercent, 7)
+  assert.equal(next.assignments[0].logged, 31)
+  // Unticking reverses it.
+  const back = applyReportDelta(next, 'commentary', bibleDelta({ book: 'Proverbs', completed: false }, 'commentary'))
+  assert.equal(back.conferences[0].components.find((c) => c.key === 'commentary').logged, 0)
+  assert.equal(back.conferences[0].percent, 0)
+})
