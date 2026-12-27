@@ -2728,3 +2728,86 @@ main.dash-main, .dash-main-head, .app-header,
   border-color: transparent;
   color: var(--accent);
 }
+
+/* ---- 27 Dec: connected, no-noise pages (Chris) ----
+   Book page first, same treatment every page: one continuous surface
+   from header to bottom. Sections join with a single hairline instead
+   of floating as separate shadow cards with gaps between them, so
+   nothing looks disconnected. Content keeps its side inset; only the
+   boxes, shadows, radii and dead gaps go. */
+.ui-page, .commentaries-main, .reader-main {
+  padding-top: 0;
+}
+.ui-page > *, .commentaries-main > * { margin-top: 0; margin-bottom: 0; }
+.ui-page-title { padding: 16px 2px 2px; }
+.ui-page-sub { padding: 0 2px 14px; }
+.ui-section-title { padding: 16px 2px 10px; margin: 0; }
+.ui-note-line { margin: 0; padding: 12px 2px; }
+.ui-card, .commentaries-card, .kpi-ref-card, .conf-kpi-card, .kpi-card,
+.books-summary, .report-conf, .admin-section, .settings-account,
+.msg-conference, .msg-log-card, .bs-stat {
+  border: 0; border-radius: 0; box-shadow: none; background: transparent;
+}
+.ui-page .ui-card, .ui-page .kpi-ref-card, .commentaries-card {
+  border-top: 1px solid var(--ui-border);
+  padding: 6px 0;
+}
+.ui-page .conf-kpi-grid { gap: 0; margin: 0; }
+.ui-page .conf-kpi-card { border-top: 1px solid var(--ui-border); padding: 14px 2px; }
+.ui-search, .books-search, .commentaries-search {
+  border: 0; border-bottom: 1px solid var(--ui-border);
+  border-radius: 0; box-shadow: none; background: transparent;
+  margin: 0; padding: 0 2px;
+}
+.ui-segmented, .books-tabs {
+  border: 0; border-bottom: 1px solid var(--ui-border);
+  border-radius: 0; box-shadow: none; background: transparent;
+  margin: 0; padding: 8px 0;
+}
+.books-row, .commentaries-row, .tracker-book, .ui-row { border-radius: 0; }
+.books-row + .books-row, .commentaries-row + .commentaries-row,
+.tracker-book + .tracker-book {
+  border-top: 1px solid var(--ui-border);
+}
+.commentaries-count { margin: 0; padding: 14px 2px 4px; }
+.commentaries-results-head { margin: 0; padding: 10px 2px 2px; }
+.report-page { gap: 0; }
+.report-page .report-conf { border-top: 1px solid var(--ui-border); padding: 16px 2px; }
+.report-top { padding: 16px 2px 14px; }
+
+/* Reader: topbar, actions, page, meta and controls are one column
+   with hairlines between, no floating page/controls cards. */
+.reader-actions { gap: 0; padding: 0; border-bottom: 1px solid var(--ui-border); }
+.reader-action-btn {
+  border: 0; border-radius: 0; background: transparent; min-height: 48px;
+}
+.reader-action-btn + .reader-action-btn { border-left: 1px solid var(--ui-border); }
+.reader-page-area {
+  border: 0; border-radius: 0; box-shadow: none;
+  background: transparent; padding: 0;
+}
+.reader-meta { padding: 8px 2px; border-top: 1px solid var(--ui-border); }
+.reader-speech-row { padding: 4px 0 8px; }
+.reader-controls {
+  border: 0; border-top: 1px solid var(--ui-border);
+  border-radius: 0; box-shadow: none; background: transparent;
+  padding: 8px 0;
+}
+.reader-ctl-btn { border: 0; border-radius: 0; background: transparent; }
+.reader-banner { border: 0; border-bottom: 1px solid var(--ui-border); border-radius: 0; margin: 0; }
+
+/* Dashboard: hero joins the header, cards join each other. */
+.dash-main-body { padding-top: 0; }
+.dash-main-hero { border-radius: 0; margin: 0 -16px; padding-left: 32px; padding-right: 32px; }
+.dash-main-card {
+  border: 0; border-radius: 0; box-shadow: none; background: transparent;
+  border-bottom: 1px solid var(--ui-border);
+}
+@media (min-width: 1180px) {
+  .dash-main-hero { margin: 0; border-radius: 0; }
+}
+main.screen > * { margin-top: 0; margin-bottom: 0; }
+main.screen .card {
+  border: 0; border-radius: 0; box-shadow: none; background: transparent;
+  border-top: 1px solid var(--ui-border); padding: 16px 2px;
+}
