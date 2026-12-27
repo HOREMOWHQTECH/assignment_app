@@ -2666,3 +2666,31 @@ main.dash-main, .dash-main-head, .app-header,
 @media (min-width: 1180px) {
   .install-prompt { bottom: 24px; }
 }
+
+/* Clean reports: one card per conference, no repeated category rows. */
+.report-page { display: flex; flex-direction: column; gap: 14px; }
+.report-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.report-top .ui-page-sub { margin-bottom: 0; }
+.report-conf { padding: 18px; }
+.report-conf-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 12px; }
+.report-conf-head h3 { margin: 0; font-size: 17px; font-weight: 800; }
+.report-conf-head span { color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.report-conf-score { text-align: right; flex: none; }
+.report-conf-score strong { display: block; font-size: 28px; font-weight: 800; color: var(--ui-accent); line-height: 1; }
+.report-conf-score span { font-size: 12.5px; font-weight: 700; }
+.report-met { color: var(--ui-accent); }
+.report-not-met { color: #9a6a00; }
+.report-areas { margin-top: 8px; }
+.report-area {
+  display: grid; grid-template-columns: 1fr auto auto; gap: 4px 14px;
+  padding: 10px 2px; border-bottom: 1px solid var(--ui-border);
+  font-size: 13.5px; align-items: baseline;
+}
+.report-area:last-child { border-bottom: 0; }
+.report-area-name { font-weight: 700; }
+.report-area-amount { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.report-area-pct { font-weight: 800; color: var(--ui-accent); white-space: nowrap; }
+.report-area .report-met, .report-area .report-not-met {
+  grid-column: 1 / -1; font-size: 12px; font-weight: 700;
+}
+.report-download { margin-top: 14px; width: 100%; justify-content: center; }

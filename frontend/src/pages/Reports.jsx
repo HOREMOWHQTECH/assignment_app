@@ -1,143 +1,120 @@
-﻿import { useState } from 'react'
-import { motion } from 'framer-motion'
 import AppShell from '../components/AppShell.jsx'
 import Icon from '../components/Icon.jsx'
 import { useReportSummary } from '../api/reports.js'
 import { pctText } from '../lib/format.js'
+import {
+  buildAllConferencesReportHTML,
+  buildConferenceReportHTML,
+  componentAmount,
+  componentStatus,
+  conferenceStatus,
+  reportFilename,
+} from '../lib/reportDownload.js'
 
-function fmtHours(minutes) {
-  const h = Math.floor((minutes || 0) / 60)
-  const m = Math.round((minutes || 0) % 60)
-  if (h === 0) return `${m}m`
-  return m === 0 ? `${h}h` : `${h}h ${m}m`
-}
-
-function buildReportHTML(data) {
-  const rows = data.categories.map((c) => `
-    <tr>
-      <td>${c.name}</td>
-      <td>${c.detail}</td>
-      <td class="num">${pctText(c.percent ?? c.pct)}</td>
-      <td><div class="bar"><i style="width:${c.percent ?? c.pct ?? 0}%"></i></div></td>
-    </tr>`).join('')
-  return `<!doctype html><html><head><meta charset="utf-8"><title>HOREMOW Progress Report</title>
-<style>
-  body{font-family:Manrope,Arial,sans-serif;background:#ffffff;margin:0;padding:32px;color:#14201a}
-  .sheet{max-width:720px;margin:0 auto;background:#fff;border:0;border-radius:20px;padding:40px;box-shadow:0 0 10px #ddd}
-  h1{margin:0;font-size:26px} .sub{color:#5f7268;font-size:13px;margin-top:4px}
-  .overall{display:flex;align-items:center;gap:24px;margin:24px 0;padding:20px;background:#e0f2ed;border-radius:16px}
-  .overall b{font-size:40px;color:#059669} table{width:100%;border-collapse:collapse;margin-top:8px}
-  td{padding:12px 8px;border-bottom:1px solid #edf2ef;font-size:14px} td.num{font-weight:800;text-align:right;white-space:nowrap}
-  .bar{height:8px;background:#e2e8e4;border-radius:99px;overflow:hidden;min-width:120px}
-  .bar i{display:block;height:100%;background:#059669;border-radius:99px}
-  .foot{margin-top:24px;font-size:12px;color:#5f7268;text-align:center}
-</style></head><body><div class="sheet">
-<h1>HOREMOW Progress Report</h1>
-<p class="sub">Generated ${data.date} · Overall score: <b>${pctText(data.overall)}</b> (${data.grade})</p>
-<div class="overall"><b>${pctText(data.overall)}</b><div>Overall completion across all assignments</div></div>
-<table><tbody>${rows}</tbody></table>
-<p class="foot">HOREMOW Assignment Tracker — confidential personal report</p>
-</div></body></html>`
+// Clean reports: one card per conference (backend gender-filtered —
+// a man never receives Women), each area once with done/target, %
+// and target met / not yet met. Download one conference, or all
+// conferences in a single file to see every performance at once.
+function saveHtml(html, filename) {
+  const blob = new Blob([html], { type: 'text/html' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
 }
 
 export default function Reports() {
   const { data, isLoading, error } = useReportSummary()
-  const [copied, setCopied] = useState(false)
 
-  if (isLoading || !data) {
-    return <AppShell title="Official Report"><main className="ui-page"><p className="ui-note">Loading report…</p></main></AppShell>
-  }
   if (error) {
-    return <AppShell title="Official Report"><main className="ui-page"><p className="form-error">{error.message}</p></main></AppShell>
+    return (
+      <AppShell title="Official Report">
+        <main className="ui-page"><p className="form-error">{error.message}</p></main>
+      </AppShell>
+    )
+  }
+  if (isLoading || !data) {
+    return (
+      <AppShell title="Official Report">
+        <main className="ui-page"><p className="ui-note">Loading report…</p></main>
+      </AppShell>
+    )
   }
 
-  const conferences = Array.isArray(data.conferences) && data.conferences.length ? data.conferences : (data.conference ? [data.conference] : [])
-
-  const download = () => {
-    const html = buildReportHTML(data)
-    const blob = new Blob([html], { type: 'text/html' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `horemow-report-${new Date().toISOString().slice(0, 10)}.html`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
-
-  const share = async () => {
-    const text = `My HOREMOW progress: ${pctText(data.overall)} overall (${data.grade}) — ${data.categories.map((c) => `${c.name}: ${pctText(c.percent ?? c.pct)}`).join(', ')}`
-    if (navigator.share) {
-      try { await navigator.share({ title: 'HOREMOW Progress Report', text }) } catch { /* cancelled */ }
-    } else {
-      await navigator.clipboard.writeText(text)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    }
-  }
+  const conferences = Array.isArray(data.conferences) ? data.conferences : []
 
   return (
     <AppShell title="Official Report">
-      <main className="ui-page">
-        <div className="bs-head">
-          <div className="bs-stats">
-            <button className="btn pri" type="button" onClick={download}><Icon name="plus" /> Download report</button>
-            <button className="btn out" type="button" onClick={share}><Icon name="check" /> {copied ? 'Copied!' : 'Share'}</button>
+      <main className="ui-page report-page">
+        <div className="report-top">
+          <div>
+            <h2 className="ui-page-title">My Report</h2>
+            <p className="ui-page-sub">{data.date} · Overall {pctText(data.overall)}</p>
           </div>
+          {conferences.length > 0 && (
+            <button
+              className="btn pri"
+              type="button"
+              onClick={() => saveHtml(buildAllConferencesReportHTML(data), reportFilename(null))}
+            >
+              <Icon name="plus" /> Download all conferences
+            </button>
+          )}
         </div>
 
-        <motion.div className="ui-card report-sheet" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
-          <div className="report-head">
-            <div className="logo" />
-            <div>
-              <h2>HOREMOW Progress Report</h2>
-              <span>{data.date}</span>
-            </div>
-            <div className="report-overall">
-              <strong>{pctText(data.overall)}</strong>
-              <span>{data.grade}</span>
-            </div>
-          </div>
+        {conferences.length === 0 && (
+          <section className="ui-card"><p className="ui-note">No conference targets yet.</p></section>
+        )}
 
-          {data.categories.map((c) => (
-            <div className="report-cat" key={c.name}>
-              <div className="report-cat-top">
-                <strong>{c.name}</strong>
-                <span className="report-pct">{pctText(c.percent ?? c.pct)}</span>
-              </div>
-              <span className="ui-bar"><i style={{ width: `${c.percent ?? c.pct ?? 0}%` }} /></span>
-              <span className="bench-hint">{c.detail}</span>
-              {c.rows && (
-                <div className="report-rows">
-                  {c.rows.map((r) => (
-                    <div className="report-row" key={r.label}>
-                      <span>{r.label}</span>
-                      <span className="report-row-val">{r.logged}/{r.target} · {r.p}%</span>
-                    </div>
-                  ))}
+        {conferences.map((conference) => {
+          const status = conferenceStatus(conference)
+          return (
+            <section className="ui-card report-conf" key={conference.key} aria-label={`${conference.label} report`}>
+              <div className="report-conf-head">
+                <div>
+                  <h3>{conference.label}</h3>
+                  {(conference.startDate || conference.endDate) && (
+                    <span>{conference.startDate || '—'} to {conference.endDate || '—'}</span>
+                  )}
                 </div>
-              )}
-            </div>
-          ))}
-
-          {conferences.length > 0 && (
-            <div className="report-cat">
-              <div className="report-cat-top"><strong>Conference Goals</strong></div>
-              <div className="report-rows">
-                {conferences.map((c) => (
-                  <div className="report-row" key={c.key} style={{ alignItems: 'flex-start' }}>
-                    <span>
-                      {c.label} ({c.role === 'leaders' ? 'leader' : 'member'})
-                      {(c.startDate || c.endDate) && <span style={{ display: 'block', color: 'var(--muted)', fontSize: 12 }}>{c.startDate || '—'} to {c.endDate || '—'}</span>}
-                    </span>
-                    <span className="report-row-val">{c.logged || 0}/{c.target || 0} · {c.remaining || 0} to go · {pctText(c.percent)}</span>
-                  </div>
-                ))}
+                <div className="report-conf-score">
+                  <strong>{pctText(conference.percent)}</strong>
+                  <span className={status.met ? 'report-met' : 'report-not-met'}>{status.text}</span>
+                </div>
               </div>
-            </div>
-          )}
 
-          <p className="report-foot">Generated HOREMOW Assignment Tracker · {data.date}</p>
-        </motion.div>
+              <span className="ui-bar" aria-hidden="true">
+                <i style={{ width: `${Math.min(100, Math.max(0, Number(conference.percent) || 0))}%` }} />
+              </span>
+
+              <div className="report-areas">
+                {(conference.components || []).map((component) => {
+                  const s = componentStatus(component)
+                  return (
+                    <div className="report-area" key={component.key}>
+                      <span className="report-area-name">{component.label}</span>
+                      <span className="report-area-amount">{componentAmount(component)}</span>
+                      <span className="report-area-pct">{pctText(component.percent)}</span>
+                      <span className={s.met ? 'report-met' : 'report-not-met'}>{s.text}</span>
+                    </div>
+                  )
+                })}
+              </div>
+
+              <button
+                className="btn out report-download"
+                type="button"
+                onClick={() =>
+                  saveHtml(buildConferenceReportHTML(data, conference), reportFilename(conference))
+                }
+              >
+                <Icon name="plus" /> Download {conference.label} report
+              </button>
+            </section>
+          )
+        })}
       </main>
     </AppShell>
   )
