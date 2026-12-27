@@ -48,6 +48,35 @@ const pct = (value) =>
     ? '—'
     : `${Math.round(Number(value) * 10) / 10}%`
 
+// Certificate classification from the conference score itself:
+// a full 100% is First Class, 80% and above is Second Class, and
+// anything below 80% has not reached the expected target, so it
+// does not qualify for a reward.
+export function reportClassification(percent) {
+  if (percent === null || percent === undefined || !Number.isFinite(Number(percent))) return null
+  const score = Number(percent)
+  if (score >= 100) {
+    return {
+      label: 'FIRST CLASS',
+      short: 'First Class',
+      message: 'Excellent - you have completed the full assignment target and qualified for a reward.',
+    }
+  }
+  if (score >= 80) {
+    return {
+      label: 'SECOND CLASS',
+      short: 'Second Class',
+      message: 'Well done - you have reached the expected target and qualified for a reward.',
+    }
+  }
+  return {
+    label: 'BELOW THE EXPECTED TARGET',
+    short: 'Below target',
+    message:
+      'You scored less than the expected target, so you are not qualified to receive a reward.',
+  }
+}
+
 // ---- PDF download (no HTML file, no extra dependency) ----
 // Minimal dependency-free PDF writer: A4 pages, Helvetica, coloured
 // progress bars. ASCII-only text (WinAnsi-safe), byte-accurate xref.
@@ -61,12 +90,18 @@ const pdfText = (value) =>
     .replace(/\(/g, '\\(')
     .replace(/\)/g, '\\)')
 
-const GREEN = '0.04 0.36 0.25'
-const AMBER = '0.60 0.42 0'
-const GREY = '0.37 0.45 0.41'
-const TRACK = '0.89 0.91 0.89'
-const RED = '0.62 0.12 0.12'
-const WATERMARK = '0.90 0.93 0.90'
+const GREEN = '0.10 0.35 0.22'
+const AMBER = '0.55 0.36 0.08'
+const GREY = '0.42 0.35 0.26'
+const TRACK = '0.82 0.72 0.52'
+const RED = '0.55 0.16 0.10'
+// Ancient brown paper certificate palette.
+const PAPER = '0.93 0.85 0.66'
+const PAPER_EDGE = '0.84 0.71 0.47'
+const PAPER_DEEP = '0.88 0.77 0.54'
+const BROWN = '0.30 0.19 0.09'
+const GOLD = '0.62 0.45 0.16'
+const INK = '0.20 0.13 0.07'
 const PAGE_W = 595
 const PAGE_H = 842
 const MARGIN = 48
@@ -85,33 +120,33 @@ class PdfReport {
     // one report subtitle, generated date, then a rule. The
     // conference name appears only in that subtitle on a
     // per-conference sheet (never repeated as a section heading).
-    const top = PAGE_H - 40
+    const top = PAGE_H - 52
+    this.certificateBackground()
     if (this.logo) {
       this.ops.push(`q 38 0 0 38 ${(PAGE_W - 38) / 2} ${top - 38} cm /Im1 Do Q`)
     }
-    this.watermark()
-    this.centered(top - 56, 'HOLINESS REVIVAL MOVEMENT WORLDWIDE (HOREMOW)', 14.5, true)
-    this.centered(top - 74, subtitle, 12.5, true, GREEN)
-    this.centered(top - 90, `Generated ${date || ''}`, 9.5, false, GREY)
+    this.centered(top - 56, 'HOLINESS REVIVAL MOVEMENT WORLDWIDE (HOREMOW)', 14.5, true, BROWN)
+    this.centered(top - 76, subtitle, 13, true, GREEN)
+    this.centered(top - 92, `Generated ${date || ''}`, 9.5, false, GREY)
     // Confidential identity block: whose sheet this is, plus the
     // unique report ID and server-signed verification code bound to
     // the name, zone and numbers below (backend/lib/report.js).
-    let lineY = top - 106
-    this.centered(lineY, 'CONFIDENTIAL', 10.5, true, RED)
-    lineY -= 15
+    let lineY = top - 108
+    this.centered(lineY, 'C O N F I D E N T I A L', 8.5, true, RED)
+    lineY -= 16
     const identity = [
       this.meta.name ? `Name: ${this.meta.name}` : '',
       this.meta.zone ? `Zone: ${this.meta.zone}` : '',
     ].filter(Boolean).join('  |  ')
-    if (identity) { this.centered(lineY, identity, 10.5, true); lineY -= 14 }
+    if (identity) { this.centered(lineY, identity, 11, true, BROWN); lineY -= 15 }
     const marks = [
       this.meta.reportId ? `Report ID: ${this.meta.reportId}` : '',
       this.meta.verificationCode ? `Verification: ${this.meta.verificationCode}` : '',
     ].filter(Boolean).join('  |  ')
-    if (marks) { this.centered(lineY, marks, 9, false, GREY); lineY -= 12 }
-    this.ops.push(`${GREEN} rg ${MARGIN} ${lineY} ${RIGHT - MARGIN} 1.6 re f`)
-    this.ops.push(`${TRACK} rg ${MARGIN} ${lineY - 3} ${RIGHT - MARGIN} 0.8 re f`)
-    this.y = lineY - 24
+    if (marks) { this.centered(lineY, marks, 8.5, false, GREY); lineY -= 13 }
+    this.ops.push(`${GOLD} rg ${MARGIN} ${lineY} ${RIGHT - MARGIN} 1.6 re f`)
+    this.ops.push(`${BROWN} rg ${MARGIN} ${lineY - 3} ${RIGHT - MARGIN} 0.7 re f`)
+    this.y = lineY - 26
   }
   centered(y, value, size, bold = false, colour) {
     // Helvetica average glyph width is close enough to centre a
@@ -123,24 +158,58 @@ class PdfReport {
     ) * size * (bold ? 1.04 : 1)
     this.text(Math.max(MARGIN, (PAGE_W - width) / 2), y, text, size, bold, colour)
   }
-  watermark() {
-    // Faint diagonal CONFIDENTIAL + report ID behind the content of
-    // every page, so a cropped/photocopied sheet still carries its
-    // unique mark.
-    const label = this.meta.reportId ? `CONFIDENTIAL - ${this.meta.reportId}` : 'CONFIDENTIAL'
-    const cos = 0.82
-    const sin = 0.57
-    this.ops.push(
-      `q ${cos} ${sin} ${-sin} ${cos} 36 286 cm BT ${WATERMARK} rg /F2 33 Tf 0 0 Td (${pdfText(label)}) Tj ET Q`,
-    )
-    const who = [this.meta.name, this.meta.zone].filter(Boolean).join(' - ')
-    if (who) {
+  certificateBackground() {
+    // Ancient brown paper with a certificate border on every page:
+    // aged parchment fill, darker burnt edges, subtle fibre speckles,
+    // then a double-rule border (thick brown outside, fine gold
+    // inside) with diamond corner ornaments. No background
+    // watermark text - the sheet stays clean and readable.
+    this.ops.push(`${PAPER} rg 0 0 ${PAGE_W} ${PAGE_H} re f`)
+    // Aged edges: soft darker bands fading in from each side.
+    for (let i = 0; i < 5; i += 1) {
+      const inset = i * 7
+      const tone = i % 2 ? PAPER_EDGE : PAPER_DEEP
+      this.ops.push(`${tone} rg 0 ${inset} ${PAGE_W} 7 re f`)
+      this.ops.push(`${tone} rg 0 ${PAGE_H - inset - 7} ${PAGE_W} 7 re f`)
+      this.ops.push(`${tone} rg ${inset} 0 7 ${PAGE_H} re f`)
+      this.ops.push(`${tone} rg ${PAGE_W - inset - 7} 0 7 ${PAGE_H} re f`)
+    }
+    // Deterministic fibre speckles so every sheet ages the same way.
+    let seed = 20261227
+    const rand = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648
+      return seed / 2147483648
+    }
+    for (let i = 0; i < 260; i += 1) {
+      const x = Math.round(30 + rand() * (PAGE_W - 60))
+      const y = Math.round(30 + rand() * (PAGE_H - 60))
+      const size = rand() > 0.85 ? 2 : 1
+      this.ops.push(`${rand() > 0.5 ? PAPER_DEEP : PAPER_EDGE} rg ${x} ${y} ${size} ${size} re f`)
+    }
+    // Certificate border: thick brown rule, fine gold rule inside it,
+    // and a second hairline, with diamond ornaments at the corners.
+    const strokeRect = (inset, width, colour) => {
       this.ops.push(
-        `q ${cos} ${sin} ${-sin} ${cos} 104 252 cm BT ${WATERMARK} rg /F2 20 Tf 0 0 Td (${pdfText(who)}) Tj ET Q`,
+        `q ${colour} RG ${width} w ${inset} ${inset} ${PAGE_W - inset * 2} ${PAGE_H - inset * 2} re S Q`,
       )
     }
+    strokeRect(22, 3.2, BROWN)
+    strokeRect(29, 1.1, GOLD)
+    strokeRect(34, 0.6, BROWN)
+    const diamond = (cx, cy) => {
+      this.ops.push(
+        `${GOLD} rg ${cx} ${cy + 7} m ${cx + 7} ${cy} l ${cx} ${cy - 7} l ${cx - 7} ${cy} l f`,
+      )
+      this.ops.push(`${BROWN} rg ${cx - 2} ${cy - 2} 4 4 re f`)
+    }
+    diamond(22, 22)
+    diamond(PAGE_W - 22, 22)
+    diamond(22, PAGE_H - 22)
+    diamond(PAGE_W - 22, PAGE_H - 22)
+    diamond(PAGE_W / 2, 22)
+    diamond(PAGE_W / 2, PAGE_H - 22)
   }
-  text(x, y, value, size = 11, bold = false, colour = '0.08 0.13 0.10') {
+  text(x, y, value, size = 11, bold = false, colour = INK) {
     this.ops.push(
       `BT ${colour} rg /${bold ? 'F2' : 'F1'} ${size} Tf ${x} ${y} Td (${pdfText(value)}) Tj ET`,
     )
@@ -151,16 +220,36 @@ class PdfReport {
     if (filled > 0) this.ops.push(`${GREEN} rg ${x} ${y} ${Math.round(width * filled)} 6 re f`)
   }
   ensure(space) {
-    if (this.y - space >= MARGIN) return
+    if (this.y - space >= MARGIN + 16) return
     this.pages.push(this.ops)
     this.ops = []
-    this.watermark()
-    this.y = PAGE_H - MARGIN
+    this.certificateBackground()
+    this.y = PAGE_H - MARGIN - 12
+  }
+  classificationBanner(conference) {
+    const award = reportClassification(conference?.percent)
+    if (!award) return
+    this.ensure(64)
+    const top = this.y + 8
+    const height = 48
+    // Framed award panel inside the certificate: deep parchment fill,
+    // gold rule, classification centred large, verdict beneath it.
+    this.ops.push(`${PAPER_DEEP} rg ${MARGIN} ${top - height} ${RIGHT - MARGIN} ${height} re f`)
+    this.ops.push(
+      `q ${GOLD} RG 1.1 w ${MARGIN} ${top - height} ${RIGHT - MARGIN} ${height} re S Q`,
+    )
+    this.ops.push(
+      `q ${BROWN} RG 0.5 w ${MARGIN + 4} ${top - height + 4} ${RIGHT - MARGIN - 8} ${height - 8} re S Q`,
+    )
+    const colour = award.short === 'Below target' ? RED : GREEN
+    this.centered(top - 22, award.label, award.label.length > 16 ? 14 : 17, true, colour)
+    this.centered(top - 39, award.message, 9.5, false, BROWN)
+    this.y = top - height - 20
   }
   conference(conference, { showLabel = true } = {}) {
     const status = conferenceStatus(conference)
     this.ensure(90)
-    this.text(MARGIN, this.y, showLabel ? conference.label || 'Conference' : 'Overall progress', 17, true)
+    this.text(MARGIN, this.y, showLabel ? conference.label || 'Conference' : 'Overall progress', 17, true, BROWN)
     this.text(RIGHT - 70, this.y, pct(conference.percent), 20, true, GREEN)
     this.y -= 16
     if (conference.startDate || conference.endDate) {
@@ -170,6 +259,7 @@ class PdfReport {
     this.y -= 14
     this.bar(MARGIN, this.y, RIGHT - MARGIN, conference.percent)
     this.y -= 24
+    this.classificationBanner(conference)
     for (const component of conference.components || []) {
       this.ensure(38)
       const s = componentStatus(component)
@@ -185,13 +275,15 @@ class PdfReport {
   }
   summary(conferences) {
     this.ensure(40 + conferences.length * 20)
-    this.text(MARGIN, this.y, 'All conferences at a glance', 15, true)
+    this.text(MARGIN, this.y, 'All conferences at a glance', 15, true, BROWN)
     this.y -= 22
     for (const conference of conferences) {
-      const status = conferenceStatus(conference)
+      const award = reportClassification(conference.percent)
       this.text(MARGIN, this.y, conference.label, 11, true)
-      this.text(365, this.y, pct(conference.percent), 11, true, GREEN)
-      this.text(410, this.y, status.text, 9.5, true, status.met ? GREEN : AMBER)
+      this.text(330, this.y, pct(conference.percent), 11, true, GREEN)
+      if (award) {
+        this.text(390, this.y, award.short, 10, true, award.short === 'Below target' ? RED : GREEN)
+      }
       this.y -= 20
     }
     this.y -= 12
@@ -211,10 +303,10 @@ class PdfReport {
         this.meta.verificationCode ? `Verification ${this.meta.verificationCode}` : '',
         `Page ${i + 1} of ${this.pages.length}`,
       ].filter(Boolean).join(' | ')
-      ops.push(`BT ${GREY} rg /F1 8 Tf ${MARGIN} 32 Td (${pdfText(footer)}) Tj ET`)
+      ops.push(`BT ${GREY} rg /F1 8 Tf ${MARGIN} 46 Td (${pdfText(footer)}) Tj ET`)
       if (this.meta.reportId) {
         const micro = Array(6).fill(this.meta.reportId).join('   ')
-        ops.push(`BT ${TRACK} rg /F1 6 Tf ${MARGIN} 20 Td (${pdfText(micro)}) Tj ET`)
+        ops.push(`BT ${PAPER_EDGE} rg /F1 6 Tf ${MARGIN} 38 Td (${pdfText(micro)}) Tj ET`)
       }
     })
     const objects = []

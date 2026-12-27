@@ -26,8 +26,10 @@ function savePdf(bytes, filename) {
   URL.revokeObjectURL(url)
 }
 
-// Decode the HOREMOW logo to raw RGB for the PDF sheet header.
-// Any failure just downloads the sheet without the mark.
+// Decode the HOREMOW logo to raw RGB for the PDF sheet header,
+// composited onto the ancient brown paper colour so no white box
+// shows on the certificate. Any failure just downloads the sheet
+// without the mark.
 async function loadLogoRgb() {
   try {
     const img = new Image()
@@ -38,7 +40,7 @@ async function loadLogoRgb() {
     canvas.width = size
     canvas.height = size
     const ctx = canvas.getContext('2d')
-    ctx.fillStyle = '#ffffff'
+    ctx.fillStyle = '#edd9a8'
     ctx.fillRect(0, 0, size, size)
     ctx.drawImage(img, 0, 0, size, size)
     const { data } = ctx.getImageData(0, 0, size, size)

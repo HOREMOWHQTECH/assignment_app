@@ -6,6 +6,7 @@ import {
   componentAmount,
   componentStatus,
   conferenceStatus,
+  reportClassification,
   reportFilename,
   reportSubtitle,
 } from '../src/lib/reportDownload.js'
@@ -82,8 +83,17 @@ test('per-conference download is a PDF of that conference only, with met status'
   assert.match(text, /Report ID: HOR-20261227-ABCD1234/)
   assert.match(text, /Verification: 1111-2222-3333-4444/)
   assert.doesNotMatch(text, /AAAA-BBBB/)
-  // Watermark + footer + PDF metadata carry the same unique marks.
-  assert.ok((text.match(/CONFIDENTIAL - HOR-20261227-ABCD1234/g) || []).length >= 1)
+  // No obvious background watermark: the diagonal CONFIDENTIAL - ID
+  // text is gone; footer + PDF metadata still carry the unique marks.
+  assert.doesNotMatch(text, /CONFIDENTIAL - HOR-20261227-ABCD1234/)
+  assert.match(text, /C O N F I D E N T I A L/)
+  // Ancient brown paper certificate: parchment fill + double border.
+  assert.match(text, /0\.93 0\.85 0\.66 rg 0 0 595 842 re f/)
+  assert.match(text, /0\.30 0\.19 0\.09 RG 3\.2 w 22 22 551 798 re S/)
+  assert.match(text, /0\.62 0\.45 0\.16 RG 1\.1 w 29 29 537 784 re S/)
+  // 100% score is First Class.
+  assert.match(text, /FIRST CLASS/)
+  assert.match(text, /completed the full assignment target and qualified for a reward/)
   assert.match(text, /Joy Idara - Garki Zone/)
   assert.match(text, /\/Title \(Divine Assignment Report for Joy Idara - HOR-20261227-ABCD1234\)/)
   assert.match(text, /Page 1 of 1/)
@@ -101,6 +111,12 @@ test('all-conferences PDF shows every conference performance at once', () => {
   assert.match(text, /General Conference/)
   assert.match(text, /42\.5%/)
   assert.match(text, /Not yet met/)
+  assert.match(text, /First Class/)
+  assert.match(text, /BELOW THE EXPECTED TARGET/)
+  assert.match(
+    text,
+    /You scored less than the expected target, so you are not qualified to receive a reward\./,
+  )
   assert.match(text, /CONFIDENTIAL/)
   assert.match(text, /Name: Joy Idara/)
   assert.match(text, /Zone: Garki Zone/)
@@ -134,4 +150,20 @@ test('labels are escaped and filenames are per-conference PDFs', () => {
     reportFilename(null, new Date('2026-12-27T00:00:00Z')),
     'Divine Assignment Report for HOREMOW Member.pdf',
   )
+})
+
+test('classification: 100 First Class, 80+ Second Class, below 80 not qualified', () => {
+  assert.equal(reportClassification(100).label, 'FIRST CLASS')
+  assert.equal(reportClassification(99.9).label, 'SECOND CLASS')
+  assert.equal(reportClassification(80).label, 'SECOND CLASS')
+  const below = reportClassification(79.9)
+  assert.equal(below.label, 'BELOW THE EXPECTED TARGET')
+  assert.equal(
+    below.message,
+    'You scored less than the expected target, so you are not qualified to receive a reward.',
+  )
+  assert.equal(reportClassification(null), null)
+  const second = asText(buildConferenceReportPDF(data, { ...general, percent: 85 }))
+  assert.match(second, /SECOND CLASS/)
+  assert.match(second, /reached the expected target and qualified for a reward/)
 })
