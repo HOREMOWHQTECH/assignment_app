@@ -62,16 +62,6 @@ export default function Sidebar({ collapsed, onToggle, onNavigate }) {
       <div className="side-foot">
         <SignOutButton className="side-signout" onBeforeSignOut={onNavigate} />
       </div>
-      <motion.button
-        className="voice"
-        type="button"
-        onClick={() => window.dispatchEvent(new CustomEvent('horemow:voice'))}
-        whileHover={{ scale: 1.02 }}
-        whileTap={{ scale: 0.97 }}
-      >
-        <Icon name="mic" />
-        <span>Voice AI Assistant</span>
-      </motion.button>
     </motion.aside>
   )
 }

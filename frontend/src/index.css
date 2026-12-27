@@ -2696,3 +2696,35 @@ main.dash-main, .dash-main-head, .app-header,
 .report-download { margin-top: 14px; width: 100%; justify-content: center; }
 .report-title { display: flex; align-items: center; gap: 14px; }
 .report-logo { width: 52px; height: 52px; flex: none; }
+
+
+/* Header icons blend naturally: no background, border or shadow chips
+   on any page header (app, dashboard, reader, auth, sidebar brand). */
+.app-header-menu,
+.app-header .icon-btn,
+.page-actions .icon-btn,
+.auth-page-actions .icon-btn,
+.dash-head-btn,
+.dash-main-icon-btn,
+.reader-back,
+.reader-theme-btn,
+.side-toggle,
+.menu-fab {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.app-header-menu:hover,
+.app-header .icon-btn:hover,
+.page-actions .icon-btn:hover,
+.auth-page-actions .icon-btn:hover,
+.dash-head-btn:hover,
+.dash-main-icon-btn:hover,
+.reader-back:hover,
+.reader-theme-btn:hover,
+.side-toggle:hover,
+.menu-fab:hover {
+  background: transparent;
+  border-color: transparent;
+  color: var(--accent);
+}
