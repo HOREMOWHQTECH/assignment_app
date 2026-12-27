@@ -34,7 +34,15 @@ const general = {
     { key: 'souls', label: 'Soul Winning', logged: 0, target: 0, remaining: 0, percent: null, unit: 'souls' },
   ],
 }
-const data = { date: 'December 27, 2026', overall: 42.5, conferences: [women, general] }
+const data = {
+  date: 'December 27, 2026',
+  overall: 42.5,
+  conferences: [women, general],
+  user: { name: 'Joy Idara', zone: 'Garki Zone' },
+  reportId: 'HOR-20261227-ABCD1234',
+  verification: { all: 'AAAA-BBBB-CCCC-DDDD', byConference: { women: '1111-2222-3333-4444', general: '5555-6666-7777-8888' } },
+  confidential: true,
+}
 
 test('conference target met only when every targeted area is met', () => {
   assert.deepEqual(conferenceStatus(women), { met: true, text: 'Target met' })
@@ -67,6 +75,18 @@ test('per-conference download is a PDF of that conference only, with met status'
   assert.doesNotMatch(text, /Women Conference/)
   assert.match(text, /Target met/)
   assert.match(text, /95h \/ 95h/)
+  // Confidential identity sheet: name, zone, unique ID, signed code.
+  assert.match(text, /CONFIDENTIAL/)
+  assert.match(text, /Name: Joy Idara/)
+  assert.match(text, /Zone: Garki Zone/)
+  assert.match(text, /Report ID: HOR-20261227-ABCD1234/)
+  assert.match(text, /Verification: 1111-2222-3333-4444/)
+  assert.doesNotMatch(text, /AAAA-BBBB/)
+  // Watermark + footer + PDF metadata carry the same unique marks.
+  assert.ok((text.match(/CONFIDENTIAL - HOR-20261227-ABCD1234/g) || []).length >= 1)
+  assert.match(text, /Joy Idara - Garki Zone/)
+  assert.match(text, /\/Title \(CONFIDENTIAL - HOREMOW Assignment Report HOR-20261227-ABCD1234\)/)
+  assert.match(text, /Page 1 of 1/)
   assert.doesNotMatch(text, /General Conference/)
   assert.match(text, /%%EOF$/)
 })
@@ -81,6 +101,10 @@ test('all-conferences PDF shows every conference performance at once', () => {
   assert.match(text, /General Conference/)
   assert.match(text, /42\.5%/)
   assert.match(text, /Not yet met/)
+  assert.match(text, /CONFIDENTIAL/)
+  assert.match(text, /Name: Joy Idara/)
+  assert.match(text, /Zone: Garki Zone/)
+  assert.match(text, /Verification: AAAA-BBBB-CCCC-DDDD/)
 })
 
 test('HOREMOW logo embeds in the PDF sheet header when supplied', () => {

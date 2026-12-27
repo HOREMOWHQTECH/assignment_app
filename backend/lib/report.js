@@ -13,6 +13,9 @@ import { targetPercent } from './guards.js'
 import { overallAssignmentPercent } from './kpi.js'
 import { computeTargets2027 } from './targets2027.js'
 import { streakFromDates } from './streak.js'
+import { randomUUID } from 'node:crypto'
+import { env } from './env.js'
+import { reportVerificationCode } from './reportVerification.js'
 
 function grade(progress) {
   if (progress >= 90) return 'Excellent'
@@ -68,7 +71,7 @@ export async function computeReport(userId, filterKey = null) {
       PrayerSession.find({ user: userId }).lean(),
       FastingEntry.find({ user: userId }).lean(),
       getConfig('targets-2027'),
-      User.findById(userId).select('role gender event').lean(),
+      User.findById(userId).select('name zone role gender event').lean(),
     ])
 
   const result = computeTargets2027({
@@ -231,7 +234,31 @@ export async function computeReport(userId, filterKey = null) {
     }),
   ]
 
+  // Identity + tamper-evident sheet marks: every report payload gets
+  // a unique report ID and server-signed verification codes (one per
+  // conference sheet, one for the all-conferences sheet) bound to the
+  // member's name, zone and the exact numbers printed.
+  const generatedAtDate = new Date()
+  const generatedAt = generatedAtDate.toISOString()
+  const reportId = `HOR-${generatedAt.slice(0, 10).replace(/-/g, '')}-${randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()}`
+  const identity = { name: user?.name || '', zone: user?.zone || '' }
+  const sign = (scope, signedConferences) =>
+    reportVerificationCode(
+      { reportId, generatedAt, user: identity, scope, conferences: signedConferences },
+      env.jwtSecret,
+    )
+  const verification = {
+    all: sign('all', conferences),
+    byConference: Object.fromEntries(
+      conferences.map((conference) => [conference.key, sign(conference.key, [conference])]),
+    ),
+  }
+
   return {
+    user: identity,
+    reportId,
+    verification,
+    confidential: true,
     categories,
     conference: selected,
     conferences,
@@ -242,8 +269,8 @@ export async function computeReport(userId, filterKey = null) {
     assignment2027: result.summary,
     overall,
     grade: overall === null ? 'No target set' : grade(overall),
-    date: new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
-    generatedAt: new Date().toISOString(),
+    date: generatedAtDate.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
+    generatedAt,
   }
 }
 

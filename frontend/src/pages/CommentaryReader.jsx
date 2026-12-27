@@ -78,11 +78,12 @@ export default function CommentaryReader() {
     )
   }
 
-  // Exact same reading UI as the book reader: reader-wrap, topbar
+  // Exact same reading UI as the book reader: bare shell (no app
+  // header duplicate), reader-wrap, topbar
   // (back / title / theme), actions row with Focus, PdfImageReader.
   // Focus mode is full-screen and centred on mobile (bookReader.css).
   return (
-    <AppShell>
+    <AppShell bare>
       <main style={{ paddingBottom: 12 }}>
         <div className="reader-wrap">
           {!focusMode && (

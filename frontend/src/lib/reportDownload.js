@@ -65,6 +65,8 @@ const GREEN = '0.04 0.36 0.25'
 const AMBER = '0.60 0.42 0'
 const GREY = '0.37 0.45 0.41'
 const TRACK = '0.89 0.91 0.89'
+const RED = '0.62 0.12 0.12'
+const WATERMARK = '0.90 0.93 0.90'
 const PAGE_W = 595
 const PAGE_H = 842
 const MARGIN = 48
@@ -74,7 +76,8 @@ class PdfReport {
   // logo: optional { width, height, rgb: Uint8Array } (HOREMOW logo,
   // decoded by the page via canvas). Without it the sheet still
   // downloads cleanly, just without the mark.
-  constructor(subtitle, date, logo = null) {
+  constructor(subtitle, date, logo = null, meta = {}) {
+    this.meta = meta || {}
     this.pages = []
     this.ops = []
     this.logo = logo?.rgb?.length ? logo : null
@@ -86,12 +89,29 @@ class PdfReport {
     if (this.logo) {
       this.ops.push(`q 38 0 0 38 ${(PAGE_W - 38) / 2} ${top - 38} cm /Im1 Do Q`)
     }
+    this.watermark()
     this.centered(top - 56, 'HOLINESS REVIVAL MOVEMENT WORLDWIDE (HOREMOW)', 14.5, true)
     this.centered(top - 74, subtitle, 12.5, true, GREEN)
     this.centered(top - 90, `Generated ${date || ''}`, 9.5, false, GREY)
-    this.ops.push(`${GREEN} rg ${MARGIN} ${top - 102} ${RIGHT - MARGIN} 1.6 re f`)
-    this.ops.push(`${TRACK} rg ${MARGIN} ${top - 105} ${RIGHT - MARGIN} 0.8 re f`)
-    this.y = top - 128
+    // Confidential identity block: whose sheet this is, plus the
+    // unique report ID and server-signed verification code bound to
+    // the name, zone and numbers below (backend/lib/report.js).
+    let lineY = top - 106
+    this.centered(lineY, 'CONFIDENTIAL', 10.5, true, RED)
+    lineY -= 15
+    const identity = [
+      this.meta.name ? `Name: ${this.meta.name}` : '',
+      this.meta.zone ? `Zone: ${this.meta.zone}` : '',
+    ].filter(Boolean).join('  |  ')
+    if (identity) { this.centered(lineY, identity, 10.5, true); lineY -= 14 }
+    const marks = [
+      this.meta.reportId ? `Report ID: ${this.meta.reportId}` : '',
+      this.meta.verificationCode ? `Verification: ${this.meta.verificationCode}` : '',
+    ].filter(Boolean).join('  |  ')
+    if (marks) { this.centered(lineY, marks, 9, false, GREY); lineY -= 12 }
+    this.ops.push(`${GREEN} rg ${MARGIN} ${lineY} ${RIGHT - MARGIN} 1.6 re f`)
+    this.ops.push(`${TRACK} rg ${MARGIN} ${lineY - 3} ${RIGHT - MARGIN} 0.8 re f`)
+    this.y = lineY - 24
   }
   centered(y, value, size, bold = false, colour) {
     // Helvetica average glyph width is close enough to centre a
@@ -102,6 +122,23 @@ class PdfReport {
       0,
     ) * size * (bold ? 1.04 : 1)
     this.text(Math.max(MARGIN, (PAGE_W - width) / 2), y, text, size, bold, colour)
+  }
+  watermark() {
+    // Faint diagonal CONFIDENTIAL + report ID behind the content of
+    // every page, so a cropped/photocopied sheet still carries its
+    // unique mark.
+    const label = this.meta.reportId ? `CONFIDENTIAL - ${this.meta.reportId}` : 'CONFIDENTIAL'
+    const cos = 0.82
+    const sin = 0.57
+    this.ops.push(
+      `q ${cos} ${sin} ${-sin} ${cos} 36 286 cm BT ${WATERMARK} rg /F2 33 Tf 0 0 Td (${pdfText(label)}) Tj ET Q`,
+    )
+    const who = [this.meta.name, this.meta.zone].filter(Boolean).join(' - ')
+    if (who) {
+      this.ops.push(
+        `q ${cos} ${sin} ${-sin} ${cos} 104 252 cm BT ${WATERMARK} rg /F2 20 Tf 0 0 Td (${pdfText(who)}) Tj ET Q`,
+      )
+    }
   }
   text(x, y, value, size = 11, bold = false, colour = '0.08 0.13 0.10') {
     this.ops.push(
@@ -117,6 +154,7 @@ class PdfReport {
     if (this.y - space >= MARGIN) return
     this.pages.push(this.ops)
     this.ops = []
+    this.watermark()
     this.y = PAGE_H - MARGIN
   }
   conference(conference, { showLabel = true } = {}) {
@@ -162,6 +200,23 @@ class PdfReport {
     this.ensure(30)
     this.text(MARGIN, this.y, 'MY DIVINE ASSIGNMENT - HOREMOW Assignment Tracker', 9, false, GREY)
     this.pages.push(this.ops)
+    // Footer on every page: confidential mark, identity, report ID
+    // and verification code, plus a microtext line repeating the ID.
+    this.pages.forEach((ops, i) => {
+      const footer = [
+        'CONFIDENTIAL',
+        this.meta.name || '',
+        this.meta.zone || '',
+        this.meta.reportId || '',
+        this.meta.verificationCode ? `Verification ${this.meta.verificationCode}` : '',
+        `Page ${i + 1} of ${this.pages.length}`,
+      ].filter(Boolean).join(' | ')
+      ops.push(`BT ${GREY} rg /F1 8 Tf ${MARGIN} 32 Td (${pdfText(footer)}) Tj ET`)
+      if (this.meta.reportId) {
+        const micro = Array(6).fill(this.meta.reportId).join('   ')
+        ops.push(`BT ${TRACK} rg /F1 6 Tf ${MARGIN} 20 Td (${pdfText(micro)}) Tj ET`)
+      }
+    })
     const objects = []
     const add = (body) => objects.push(body)
     add('<< /Type /Catalog /Pages 2 0 R >>')
@@ -188,6 +243,12 @@ class PdfReport {
       const stream = ops.join('\n')
       add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`)
     })
+    const infoId = objects.length + 1
+    add(
+      `<< /Title (${pdfText(`CONFIDENTIAL - HOREMOW Assignment Report ${this.meta.reportId || ''}`)}) ` +
+        `/Author (HOREMOW) /Subject (${pdfText([this.meta.name, this.meta.zone].filter(Boolean).join(' - '))}) ` +
+        `/Keywords (${pdfText(`confidential ${this.meta.reportId || ''} ${this.meta.verificationCode || ''}`)}) >>`,
+    )
     const enc = new TextEncoder()
     const chunks = []
     let length = 0
@@ -211,7 +272,7 @@ class PdfReport {
     const xref = length
     let tail = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
     for (const offset of offsets) tail += `${String(offset).padStart(10, '0')} 00000 n \n`
-    tail += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`
+    tail += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Info ${infoId} 0 R >>\nstartxref\n${xref}\n%%EOF`
     push(tail)
     const pdf = new Uint8Array(length)
     let at = 0
@@ -235,8 +296,16 @@ export function reportSubtitle(conference) {
   return [conferenceYear(conference), name, 'Assignment Report'].filter(Boolean).join(' ')
 }
 
+const reportMeta = (data, verificationCode) => ({
+  name: data?.user?.name || data?.name || '',
+  zone: data?.user?.zone || data?.zone || '',
+  reportId: data?.reportId || '',
+  verificationCode: verificationCode || '',
+})
+
 export function buildConferenceReportPDF(data, conference, logo = null) {
-  const report = new PdfReport(reportSubtitle(conference), data?.date, logo)
+  const code = data?.verification?.byConference?.[conference?.key] || ''
+  const report = new PdfReport(reportSubtitle(conference), data?.date, logo, reportMeta(data, code))
   report.conference(conference || {}, { showLabel: false })
   return report.build()
 }
@@ -247,7 +316,7 @@ export function buildAllConferencesReportPDF(data, logo = null) {
   const subtitle = [years.length === 1 ? years[0] : '', 'All Conferences Assignment Report']
     .filter(Boolean)
     .join(' ')
-  const report = new PdfReport(subtitle, data?.date, logo)
+  const report = new PdfReport(subtitle, data?.date, logo, reportMeta(data, data?.verification?.all || ''))
   report.summary(conferences)
   for (const conference of conferences) report.conference(conference)
   return report.build()
