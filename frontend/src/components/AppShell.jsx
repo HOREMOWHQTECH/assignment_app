@@ -30,7 +30,7 @@ export default function AppShell({ children, bare = false, title = '', subtitle 
     // closes the drawer instead of leaving the page.
     if (isDrawerWidth() && !pushedRef.current) {
       try {
-        window.history.pushState({ horemowDrawer: true }, '')
+        window.history.pushState({ ...(window.history.state || {}), horemowDrawer: true }, '')
         pushedRef.current = true
       } catch { /* history unavailable */ }
     }
@@ -44,6 +44,16 @@ export default function AppShell({ children, bare = false, title = '', subtitle 
       pushedRef.current = false
       if (!navigate) {
         try { window.history.back() } catch { /* ignore */ }
+      } else {
+        // Clear the drawer flag on this entry (keeping React Router's
+        // state) so Back from the next page lands here cleanly instead
+        // of on a stale drawer entry that renders blank.
+        try {
+          window.history.replaceState(
+            { ...(window.history.state || {}), horemowDrawer: false },
+            '',
+          )
+        } catch { /* ignore */ }
       }
     }
   }, [])

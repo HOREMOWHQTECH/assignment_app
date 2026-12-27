@@ -19,9 +19,9 @@ const queryClient = new QueryClient({
   },
 })
 
-// PWA install uses the browser's standard prompt: no custom banner and
-// no beforeinstallprompt interception, so Chrome/Android shows its own
-// "Install app" prompt when the manifest + service worker criteria pass.
+// PWA install prompt is enabled via InstallPrompt (beforeinstallprompt
+// captured in App); the service worker + manifest below are what make
+// the browser offer installation in the first place.
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register(`/sw.js?v=${BUILD_ID}`).catch(() => {})

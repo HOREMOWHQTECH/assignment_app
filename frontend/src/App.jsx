@@ -20,6 +20,7 @@ import Register from './pages/Register.jsx'
 import ForgotPassword from './pages/ForgotPassword.jsx'
 import ResetPassword from './pages/ResetPassword.jsx'
 import CompleteProfile from './pages/CompleteProfile.jsx'
+import InstallPrompt from './components/InstallPrompt.jsx'
 
 function isProfileComplete(user) {
   if (!user) return false
@@ -119,6 +120,7 @@ export default function App() {
   return (
     <>
     <ScrollManager />
+    <InstallPrompt />
     <Routes>
       <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
       <Route path="/register" element={<GuestOnly><Register /></GuestOnly>} />

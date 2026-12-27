@@ -16,8 +16,10 @@ export default function BottomNav() {
       <button
         type="button"
         className="bottom-nav-mic"
-        aria-label="Voice assistant"
-        onClick={() => window.dispatchEvent(new CustomEvent('horemow:voice'))}
+        aria-label="Voice assistant (coming soon)"
+        aria-disabled="true"
+        title="Voice assistant coming soon"
+        disabled
       >
         <Icon name="mic" />
       </button>

@@ -2593,3 +2593,76 @@ main.dash-main, .dash-main-head, .app-header,
   border-top: 1px solid var(--line);
   padding-top: 20px;
 }
+
+/* ---- 27 Dec: perfectly centred bottom nav, disabled mic, install prompt ----
+   Five equal columns; every item (mic included) is centred in its own
+   column, so the mic sits exactly in the middle of the bar at any width
+   instead of drifting with unequal label widths / space-around gaps. */
+@media (max-width: 1179px) {
+  .bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: center;
+    justify-items: center;
+  }
+  .bottom-nav-item {
+    width: 100%;
+    min-width: 0;
+    justify-self: center;
+    text-align: center;
+  }
+  .bottom-nav-item span { white-space: nowrap; }
+  .bottom-nav-mic {
+    justify-self: center;
+    align-self: center;
+    margin: 0 auto;
+  }
+  .bottom-nav-mic:disabled {
+    opacity: .55;
+    cursor: not-allowed;
+  }
+}
+.install-prompt {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(520px, calc(100% - 24px));
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, .18);
+}
+.install-prompt-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.install-prompt-text strong { font-size: 14px; }
+.install-prompt-text span { font-size: 12.5px; color: var(--muted); }
+.install-prompt-btn {
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 9px 18px;
+  background: #0a5c40;
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+.install-prompt-close {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+@media (min-width: 1180px) {
+  .install-prompt { bottom: 24px; }
+}

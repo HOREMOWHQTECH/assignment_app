@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion, useReducedMotion } from 'framer-motion'
 import AppShell from '../components/AppShell.jsx'
@@ -36,6 +36,25 @@ const THEME_OPTIONS = [
   { id: 'sepia', label: 'Sepia', swatch: 'bg-sepia border-ink/30' },
   { id: 'night', label: 'Night', swatch: 'bg-night border-white/30' },
 ]
+
+
+// Back goes to where the reader actually came from (previous history
+// entry), not a fresh /books push. A fresh push left the previous page
+// mounted under a retained scroll/body-lock and showed blank until a
+// manual reload. Deep links (no in-app history) fall back to backTo.
+function ReaderBack({ to, className, label, children }) {
+  const navigate = useNavigate()
+  const goBack = () => {
+    document.body.style.overflow = ''
+    if (window.history.state && window.history.state.idx > 0) navigate(-1)
+    else navigate(to)
+  }
+  return (
+    <button type="button" className={className} aria-label={label} onClick={goBack}>
+      {children}
+    </button>
+  )
+}
 
 function clampFontSize(val) {
   const num = Number(val)
@@ -1079,9 +1098,9 @@ export function PhysicalBookReader({
       <div className="reader-head mx-auto w-full max-w-5xl shrink-0">
         <div className="reader-head-row">
           {backTo && (
-            <Link className="reader-back" to={backTo} aria-label={`Back to ${backLabel || 'library'}`}>
+            <ReaderBack className="reader-back" to={backTo} label={`Back to ${backLabel || 'library'}`}>
               <Icon name="arrowL" />
-            </Link>
+            </ReaderBack>
           )}
           <span className="reader-head-title" title={bookTitle}>{bookTitle}</span>
         </div>
@@ -1487,7 +1506,7 @@ export default function BookReader() {
           </h1>
           {booksQuery.isError && <p className="sub mb-4">{errorMessage(booksQuery.error)}</p>}
           <div className="flex flex-wrap gap-3">
-            <Link className="btn pri" to="/books">Back to books</Link>
+            <ReaderBack className="btn pri" to="/books" label="Back to books">Back to books</ReaderBack>
           </div>
         </main>
       </AppShell>
@@ -1536,9 +1555,9 @@ export default function BookReader() {
           {!focusMode && (
             <>
               <header className="reader-topbar">
-                <Link className="reader-back" to="/books" aria-label="Back to library">
+                <ReaderBack className="reader-back" to="/books" label="Back to library">
                   <Icon name="arrowL" />
-                </Link>
+                </ReaderBack>
                 <h1 className="reader-topbar-title" title={book.title}>{book.title}</h1>
                 <button
                   type="button"
@@ -1583,7 +1602,7 @@ export default function BookReader() {
             nothing to open. An admin can add the PDF from the Admin page.
           </p>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
-            <Link className="btn pri" to="/books">Back to books</Link>
+            <ReaderBack className="btn pri" to="/books" label="Back to books">Back to books</ReaderBack>
             {completionControl}
           </div>
         </section>
