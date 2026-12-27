@@ -23,7 +23,7 @@ export default function BottomNav() {
       >
         <Icon name="mic" />
       </button>
-      {item('/messages', 'chat', 'Messages')}
+      {item('/messages', 'phones', 'Messages')}
       {item('/settings', 'settings', 'Settings')}
     </nav>
   )
