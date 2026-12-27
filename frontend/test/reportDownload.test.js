@@ -77,13 +77,15 @@ test('per-conference download is a PDF of that conference only, with met status'
   assert.doesNotMatch(text, /Women Conference/)
   assert.match(text, /Target met/)
   assert.match(text, /95h \/ 95h/)
-  // Identity sheet: name/zone columns, unique ID, signed code.
+  // Identity sheet: name/zone columns. Verification code and report
+  // ID are metadata-only now - never printed on the sheet.
   assert.match(text, /\(Name\)/)
   assert.match(text, /\(Joy Idara\)/)
   assert.match(text, /\(Zone\)/)
   assert.match(text, /\(Garki Zone\)/)
-  assert.match(text, /Report ID HOR-20261227-ABCD1234/)
-  assert.match(text, /\(1111-2222-3333-4444\)/)
+  assert.doesNotMatch(text, /\(Verification\)/)
+  assert.doesNotMatch(text, /Report ID HOR-20261227-ABCD1234/)
+  assert.doesNotMatch(text, /\(1111-2222-3333-4444\)/)
   assert.doesNotMatch(text, /AAAA-BBBB/)
   // Premium white certificate: white page, navy outer rule, gold
   // lattice band, corner medallions, microtext, seal.
@@ -94,8 +96,8 @@ test('per-conference download is a PDF of that conference only, with met status'
   assert.match(text, /27 DEC 2026/)
   // Faint HOREMOW watermarks behind the content, all over the page:
   // near-white ink, repeated, rotated - never attention-grabbing.
-  const watermarks = text.match(/0\.970 0\.982 0\.976 rg \/F2 38 Tf [^\n]*\(HOREMOW\)/g) || []
-  assert.ok(watermarks.length >= 12, `expected watermarks all over, got ${watermarks.length}`)
+  const watermarks = text.match(/0\.978 0\.988 0\.984 rg \/F2 19 Tf [^\n]*\(HOREMOW\)/g) || []
+  assert.ok(watermarks.length >= 40, `expected plenty of small watermarks, got ${watermarks.length}`)
   assert.doesNotMatch(text, /CONFIDENTIAL - HOR-20261227-ABCD1234/)
   // 100% score is First Class.
   assert.match(text, /FIRST CLASS/)
@@ -126,8 +128,9 @@ test('all-conferences PDF shows every conference performance at once', () => {
   )
   assert.match(text, /\(Joy Idara\)/)
   assert.match(text, /\(Garki Zone\)/)
-  assert.match(text, /\(AAAA-BBBB-CCCC-DDDD\)/)
-  assert.match(text, /0\.970 0\.982 0\.976 rg \/F2 38 Tf/)
+  assert.doesNotMatch(text, /\(AAAA-BBBB-CCCC-DDDD\)/)
+  assert.doesNotMatch(text, /Report ID HOR-/)
+  assert.match(text, /0\.978 0\.988 0\.984 rg \/F2 19 Tf/)
 })
 
 test('HOREMOW logo embeds in the PDF sheet header when supplied', () => {

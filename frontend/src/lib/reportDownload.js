@@ -81,8 +81,8 @@ export function reportClassification(percent) {
 // Minimal dependency-free PDF writer matching the premium white
 // certificate sample: navy/gold lattice border with corner
 // medallions, serif letterhead, name/zone columns, overall score,
-// classification panel, area rows with progress bars, verification
-// code and a gold/green HOREMOW seal. Faint HOREMOW watermarks sit
+// classification panel, area rows with progress bars and a round
+// gold/green HOREMOW stamp. Small faint HOREMOW watermarks sit
 // behind the content on every page - visible on close inspection,
 // never drawing attention. ASCII-only text (WinAnsi-safe),
 // byte-accurate xref.
@@ -112,7 +112,7 @@ const GREEN_PANEL = '0.94 0.97 0.95'
 const GREEN_BORDER = '0.72 0.85 0.76'
 const WHITE = '1 1 1'
 // Watermark ink: a breath darker than the white page.
-const WATERMARK = '0.970 0.982 0.976'
+const WATERMARK = '0.978 0.988 0.984'
 const PAGE_W = 595
 const PAGE_H = 842
 const MARGIN = 64
@@ -157,11 +157,19 @@ class PdfReport {
   textWidth(value, size, bold, serif) {
     const text = String(value ?? '')
     const factor = serif ? 0.92 : 1
-    return [...text].reduce(
-      (sum, ch) =>
-        sum + (ch === ' ' ? 0.28 : /[A-Z]/.test(ch) ? 0.72 : /[0-9]/.test(ch) ? 0.667 : 0.55),
-      0,
-    ) * size * (bold ? 1.03 : 1) * factor
+    const charW = (ch) =>
+      ch === ' '
+        ? 0.28
+        : 'IJil.,:;|'.includes(ch)
+          ? 0.3
+          : 'MWmw'.includes(ch)
+            ? 0.92
+            : /[A-Z]/.test(ch)
+              ? 0.72
+              : /[0-9]/.test(ch)
+                ? 0.667
+                : 0.55
+    return [...text].reduce((sum, ch) => sum + charW(ch), 0) * size * (bold ? 1.03 : 1) * factor
   }
   text(x, y, value, size = 11, bold = false, colour = NAVY, font = 'sans') {
     const name = font === 'serif' ? (bold ? 'F4' : 'F3') : bold ? 'F2' : 'F1'
@@ -231,19 +239,19 @@ class PdfReport {
     this.centered(47, micro, 4.3, false, GOLD)
   }
   watermarks() {
-    // Faint HOREMOW repeated behind the whole sheet, gently angled
-    // and offset row to row. Ink sits a breath below white so the
-    // marks never compete with the report itself.
+    // Small faint HOREMOW repeated plenty of times behind the whole
+    // sheet, gently angled and offset row to row. Ink sits a breath
+    // below white so the marks never draw attention from the report.
     const angle = (-22 * Math.PI) / 180
     const cos = round(Math.cos(angle), 4)
     const sin = round(Math.sin(angle), 4)
     this.ops.push(`q 45 45 ${PAGE_W - 90} ${PAGE_H - 90} re W n`)
     let row = 0
-    for (let y = 110; y <= PAGE_H - 80; y += 84, row += 1) {
-      const offset = row % 2 ? 190 : 30
-      for (let x = offset; x < PAGE_W - 80; x += 300) {
+    for (let y = 84; y <= PAGE_H - 64; y += 48, row += 1) {
+      const offset = row % 2 ? 118 : 34
+      for (let x = offset; x < PAGE_W - 60; x += 156) {
         this.ops.push(
-          `BT ${WATERMARK} rg /F2 38 Tf ${cos} ${sin} ${-sin} ${cos} ${x} ${y} Tm (HOREMOW) Tj ET`,
+          `BT ${WATERMARK} rg /F2 19 Tf ${cos} ${sin} ${-sin} ${cos} ${x} ${y} Tm (HOREMOW) Tj ET`,
         )
       }
     }
@@ -330,49 +338,48 @@ class PdfReport {
     this.y -= 14
   }
   seal(cx, cy, r) {
-    // Gold serrated seal with ribbons, green face, ring text and
-    // the generated date, as on the sample.
-    for (const dir of [-1, 1]) {
-      const x0 = cx + dir * r * 0.42
-      const x1 = cx + dir * r * 0.92
-      this.ops.push(
-        `${GREEN_DEEP} rg ${round(x0)} ${round(cy - r * 0.55)} m ${round(x1)} ${round(cy - r * 0.55)} l ` +
-          `${round(x1 + dir * 6)} ${round(cy - r * 1.42)} l ${round((x0 + x1) / 2 + dir * 3)} ${round(cy - r * 1.18)} l ` +
-          `${round(x0 - dir * 8)} ${round(cy - r * 1.42)} l f`,
-      )
-    }
+    // Circular stamp only: gold serrated rim, green face, ring text
+    // and the generated date. No ribbon tails overflowing below.
+    // Every text size scales with r so the words fit the face.
     let star = ''
     const points = 36
     for (let i = 0; i <= points * 2; i += 1) {
       const angle = (i / (points * 2)) * Math.PI * 2
-      const radius = i % 2 ? r * 0.93 : r
+      const radius = i % 2 ? r * 0.94 : r
       star += `${round(cx + Math.cos(angle) * radius)} ${round(cy + Math.sin(angle) * radius)} ${i ? 'l' : 'm'} `
     }
     this.ops.push(`${GOLD_LIGHT} rg ${star}f`)
-    this.circle(cx, cy, r * 0.86, GOLD)
-    this.circle(cx, cy, r * 0.80, GREEN_DEEP)
-    this.circle(cx, cy, r * 0.62, GOLD, 0.8)
-    this.arcText(cx, cy, r * 0.71, 'HOLINESS REVIVAL MOVEMENT', 5.7, true)
-    this.arcText(cx, cy, r * 0.71, 'WORLDWIDE', 5.7, false)
-    this.centeredAt(cx, cy + r * 0.30, '* * *', 8, true, GOLD_LIGHT)
-    this.centeredAt(cx, cy + r * 0.04, 'HOREMOW', 13, true, '0.96 0.90 0.74', 'serif')
-    this.ops.push(`${GOLD_LIGHT} rg ${round(cx - r * 0.34)} ${round(cy - r * 0.10)} ${round(r * 0.68)} 0.9 re f`)
-    this.centeredAt(cx, cy - r * 0.30, sealDate(this.date), 8.5, true, '0.96 0.90 0.74')
+    this.circle(cx, cy, r * 0.87, GOLD)
+    this.circle(cx, cy, r * 0.81, GREEN_DEEP)
+    this.circle(cx, cy, r * 0.60, GOLD, 0.9)
+    const ringSize = r * 0.112
+    this.arcText(cx, cy, r * 0.705, 'HOLINESS REVIVAL MOVEMENT', ringSize, true)
+    this.arcText(cx, cy, r * 0.705, 'WORLDWIDE', ringSize, false)
+    this.centeredAt(cx, cy + r * 0.30, '* * *', r * 0.15, true, GOLD_LIGHT)
+    this.centeredAt(cx, cy + r * 0.03, 'HOREMOW', r * 0.215, true, '0.96 0.90 0.74', 'serif')
+    this.ops.push(`${GOLD_LIGHT} rg ${round(cx - r * 0.32)} ${round(cy - r * 0.11)} ${round(r * 0.64)} 0.9 re f`)
+    this.centeredAt(cx, cy - r * 0.32, sealDate(this.date), r * 0.165, true, '0.96 0.90 0.74')
   }
   centeredAt(cx, y, value, size, bold, colour, font = 'sans') {
     this.text(cx - this.textWidth(value, size, bold, font === 'serif') / 2, y, value, size, bold, colour, font)
   }
   arcText(cx, cy, radius, value, size, top) {
     const chars = [...value]
-    const spread = top ? 2.35 : 1.15
+    const spread = top ? 2.02 : 0.92
     chars.forEach((ch, i) => {
       const t = chars.length === 1 ? 0.5 : i / (chars.length - 1)
       const angle = top
         ? Math.PI / 2 + spread / 2 - t * spread
         : -Math.PI / 2 - spread / 2 + t * spread
-      const x = cx + Math.cos(angle) * radius
-      const y = cy + Math.sin(angle) * radius
       const rotate = top ? angle - Math.PI / 2 : angle + Math.PI / 2
+      // Centre each glyph on its arc point (half its width back
+      // along the tangent, half its height toward the centre) so
+      // the ring text sits evenly inside the stamp face.
+      const halfW = this.textWidth(ch, size, true, false) / 2
+      const x =
+        cx + Math.cos(angle) * radius - Math.cos(rotate) * halfW - Math.cos(angle) * size * 0.36
+      const y =
+        cy + Math.sin(angle) * radius - Math.sin(rotate) * halfW - Math.sin(angle) * size * 0.36
       const cos = round(Math.cos(rotate), 4)
       const sin = round(Math.sin(rotate), 4)
       this.ops.push(
@@ -381,21 +388,19 @@ class PdfReport {
     })
   }
   finishSection() {
-    // Anchor the verification/seal block low on the sheet, as on
-    // the sample, instead of crowding it under the last row.
+    // Anchor the stamp block low on the sheet, as on the sample,
+    // instead of crowding it under the last row. The verification
+    // code and report ID stay in the PDF metadata only - nothing
+    // of them is printed on the sheet.
     this.y = Math.min(this.y, 252)
     this.ensure(152)
     const top = this.y
     this.ops.push(`${GOLD_LIGHT} rg ${MARGIN} ${top} ${RIGHT - MARGIN} 0.9 re f`)
-    this.text(MARGIN, top - 42, 'Verification', 10.5, false, GREY)
-    this.text(MARGIN, top - 62, this.meta.verificationCode || '-', 15, true, NAVY)
-    if (this.meta.reportId) {
-      this.text(MARGIN, top - 80, `Report ID ${this.meta.reportId}`, 9, false, GREY)
-    }
-    this.text(MARGIN, top - 128, 'MY DIVINE ASSIGNMENT', 12.5, true, GREEN, 'serif')
-    this.text(MARGIN, top - 146, 'HOREMOW Assignment Tracker', 10, false, GREY)
-    this.seal(RIGHT - 60, top - 78, 50)
-    this.y = top - 170
+    this.text(MARGIN, top - 112, 'MY DIVINE ASSIGNMENT', 12.5, true, GREEN, 'serif')
+    this.text(MARGIN, top - 130, 'HOREMOW Assignment Tracker', 10, false, GREY)
+    // Bigger round stamp so its ring text fits properly.
+    this.seal(RIGHT - 64, top - 72, 62)
+    this.y = top - 152
   }
   build() {
     this.finishSection()
