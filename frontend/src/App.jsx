@@ -1,4 +1,5 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { useEffect } from 'react'
+import { Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import BibleStudy from './pages/BibleStudy.jsx'
@@ -82,9 +83,42 @@ function RequireIncompleteProfile({ children }) {
   return children
 }
 
+// Leaving the reader (or any page) must never land on a blank screen:
+// the reader leaves the window scrolled far down / body locked, and the
+// previous page is shorter while it reloads, so the retained scroll
+// position shows empty white until a manual reload. Reset scroll on
+// forward navigation; on Back restore the saved position once content
+// has height again.
+function ScrollManager() {
+  const location = useLocation()
+  const navType = useNavigationType()
+  useEffect(() => {
+    document.body.style.overflow = ''
+    const key = `scroll:${location.pathname}`
+    if (navType === 'POP') {
+      const saved = Number(sessionStorage.getItem(key) || 0)
+      const restore = () => window.scrollTo(0, Math.min(saved, Math.max(0, document.documentElement.scrollHeight - window.innerHeight)))
+      restore()
+      const raf = requestAnimationFrame(restore)
+      const t = setTimeout(restore, 350)
+      return () => { cancelAnimationFrame(raf); clearTimeout(t) }
+    }
+    window.scrollTo(0, 0)
+    return undefined
+  }, [location.pathname, navType])
+  useEffect(() => {
+    const key = `scroll:${location.pathname}`
+    const save = () => { try { sessionStorage.setItem(key, String(window.scrollY)) } catch {} }
+    window.addEventListener('scroll', save, { passive: true })
+    return () => window.removeEventListener('scroll', save)
+  }, [location.pathname])
+  return null
+}
+
 export default function App() {
   return (
     <>
+    <ScrollManager />
     <Routes>
       <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
       <Route path="/register" element={<GuestOnly><Register /></GuestOnly>} />

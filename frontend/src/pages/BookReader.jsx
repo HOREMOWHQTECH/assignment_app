@@ -1377,6 +1377,10 @@ export default function BookReader() {
   const { toggleTheme } = useTheme()
   const [focusMode, setFocusMode] = useState(false)
 
+  // Leaving the reader: always release the body scroll lock so the
+  // previous page is visible immediately (no blank until reload).
+  useEffect(() => () => { document.body.style.overflow = '' }, [])
+
   useEffect(() => {
     if (!focusMode) return undefined
     const previousBodyOverflow = document.body.style.overflow
