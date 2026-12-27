@@ -67,30 +67,36 @@ test('per-conference download is a PDF of that conference only, with met status'
   const text = asText(pdf)
   assert.match(text, /^%PDF-1\.4/)
   // Corporate letterhead hierarchy, conference named once only.
-  assert.match(text, /HOLINESS REVIVAL MOVEMENT WORLDWIDE \\\(HOREMOW\\\)/)
+  assert.match(text, /Holiness Revival Movement Worldwide/)
+  assert.ok(text.includes('\\(HOREMOW\\)'))
   assert.match(text, /2027 Women Assignment Report/)
   assert.match(text, /Generated December 27, 2026/)
-  assert.ok(text.indexOf('HOLINESS REVIVAL') < text.indexOf('2027 Women Assignment Report'))
+  assert.ok(text.indexOf('Holiness Revival') < text.indexOf('2027 Women Assignment Report'))
   assert.ok(text.indexOf('2027 Women Assignment Report') < text.indexOf('Generated December'))
   assert.equal((text.match(/Women/g) || []).length, 1)
   assert.doesNotMatch(text, /Women Conference/)
   assert.match(text, /Target met/)
   assert.match(text, /95h \/ 95h/)
-  // Confidential identity sheet: name, zone, unique ID, signed code.
-  assert.match(text, /CONFIDENTIAL/)
-  assert.match(text, /Name: Joy Idara/)
-  assert.match(text, /Zone: Garki Zone/)
-  assert.match(text, /Report ID: HOR-20261227-ABCD1234/)
-  assert.match(text, /Verification: 1111-2222-3333-4444/)
+  // Identity sheet: name/zone columns, unique ID, signed code.
+  assert.match(text, /\(Name\)/)
+  assert.match(text, /\(Joy Idara\)/)
+  assert.match(text, /\(Zone\)/)
+  assert.match(text, /\(Garki Zone\)/)
+  assert.match(text, /Report ID HOR-20261227-ABCD1234/)
+  assert.match(text, /\(1111-2222-3333-4444\)/)
   assert.doesNotMatch(text, /AAAA-BBBB/)
-  // No obvious background watermark: the diagonal CONFIDENTIAL - ID
-  // text is gone; footer + PDF metadata still carry the unique marks.
+  // Premium white certificate: white page, navy outer rule, gold
+  // lattice band, corner medallions, microtext, seal.
+  assert.match(text, /1 1 1 rg 0 0 595 842 re f/)
+  assert.match(text, /0\.07 0\.16 0\.25 RG 3\.4 w 17 17 561 808 re S/)
+  assert.match(text, /HOREMOW - MY DIVINE ASSIGNMENT/)
+  assert.match(text, /\(MY DIVINE ASSIGNMENT\)/)
+  assert.match(text, /27 DEC 2026/)
+  // Faint HOREMOW watermarks behind the content, all over the page:
+  // near-white ink, repeated, rotated - never attention-grabbing.
+  const watermarks = text.match(/0\.970 0\.982 0\.976 rg \/F2 38 Tf [^\n]*\(HOREMOW\)/g) || []
+  assert.ok(watermarks.length >= 12, `expected watermarks all over, got ${watermarks.length}`)
   assert.doesNotMatch(text, /CONFIDENTIAL - HOR-20261227-ABCD1234/)
-  assert.match(text, /C O N F I D E N T I A L/)
-  // Ancient brown paper certificate: parchment fill + double border.
-  assert.match(text, /0\.93 0\.85 0\.66 rg 0 0 595 842 re f/)
-  assert.match(text, /0\.30 0\.19 0\.09 RG 3\.2 w 22 22 551 798 re S/)
-  assert.match(text, /0\.62 0\.45 0\.16 RG 1\.1 w 29 29 537 784 re S/)
   // 100% score is First Class.
   assert.match(text, /FIRST CLASS/)
   assert.match(text, /completed the full assignment target and qualified for a reward/)
@@ -104,7 +110,8 @@ test('per-conference download is a PDF of that conference only, with met status'
 test('all-conferences PDF shows every conference performance at once', () => {
   const text = asText(buildAllConferencesReportPDF(data))
   assert.match(text, /^%PDF-1\.4/)
-  assert.match(text, /HOLINESS REVIVAL MOVEMENT WORLDWIDE \\\(HOREMOW\\\)/)
+  assert.match(text, /Holiness Revival Movement Worldwide/)
+  assert.ok(text.includes('\\(HOREMOW\\)'))
   assert.match(text, /2027 All Conferences Assignment Report/)
   assert.match(text, /All conferences at a glance/)
   assert.match(text, /Women Conference/)
@@ -117,10 +124,10 @@ test('all-conferences PDF shows every conference performance at once', () => {
     text,
     /You scored less than the expected target, so you are not qualified to receive a reward\./,
   )
-  assert.match(text, /CONFIDENTIAL/)
-  assert.match(text, /Name: Joy Idara/)
-  assert.match(text, /Zone: Garki Zone/)
-  assert.match(text, /Verification: AAAA-BBBB-CCCC-DDDD/)
+  assert.match(text, /\(Joy Idara\)/)
+  assert.match(text, /\(Garki Zone\)/)
+  assert.match(text, /\(AAAA-BBBB-CCCC-DDDD\)/)
+  assert.match(text, /0\.970 0\.982 0\.976 rg \/F2 38 Tf/)
 })
 
 test('HOREMOW logo embeds in the PDF sheet header when supplied', () => {
@@ -128,7 +135,7 @@ test('HOREMOW logo embeds in the PDF sheet header when supplied', () => {
   const text = asText(buildConferenceReportPDF(data, women, logo))
   assert.match(text, /\/Subtype \/Image/)
   assert.match(text, /\/Im1 Do/)
-  assert.match(text, /q 38 0 0 38 /) // small letterhead logo, not oversized
+  assert.match(text, /q 56 0 0 56 /) // letterhead logo as on the sample
   // xref offset must point at the xref table even with binary logo bytes
   const startxref = Number(text.match(/startxref\n(\d+)/)[1])
   assert.equal(text.slice(startxref, startxref + 4), 'xref')

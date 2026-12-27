@@ -78,8 +78,14 @@ export function reportClassification(percent) {
 }
 
 // ---- PDF download (no HTML file, no extra dependency) ----
-// Minimal dependency-free PDF writer: A4 pages, Helvetica, coloured
-// progress bars. ASCII-only text (WinAnsi-safe), byte-accurate xref.
+// Minimal dependency-free PDF writer matching the premium white
+// certificate sample: navy/gold lattice border with corner
+// medallions, serif letterhead, name/zone columns, overall score,
+// classification panel, area rows with progress bars, verification
+// code and a gold/green HOREMOW seal. Faint HOREMOW watermarks sit
+// behind the content on every page - visible on close inspection,
+// never drawing attention. ASCII-only text (WinAnsi-safe),
+// byte-accurate xref.
 
 const pdfText = (value) =>
   String(value ?? '')
@@ -90,233 +96,333 @@ const pdfText = (value) =>
     .replace(/\(/g, '\\(')
     .replace(/\)/g, '\\)')
 
-const GREEN = '0.10 0.35 0.22'
-const AMBER = '0.55 0.36 0.08'
-const GREY = '0.42 0.35 0.26'
-const TRACK = '0.82 0.72 0.52'
-const RED = '0.55 0.16 0.10'
-// Ancient brown paper certificate palette.
-const PAPER = '0.93 0.85 0.66'
-const PAPER_EDGE = '0.84 0.71 0.47'
-const PAPER_DEEP = '0.88 0.77 0.54'
-const BROWN = '0.30 0.19 0.09'
-const GOLD = '0.62 0.45 0.16'
-const INK = '0.20 0.13 0.07'
+const NAVY = '0.07 0.16 0.25'
+const GREEN = '0.05 0.32 0.20'
+const GREEN_DEEP = '0.04 0.27 0.17'
+const GOLD = '0.66 0.50 0.18'
+const GOLD_LIGHT = '0.85 0.71 0.42'
+const AMBER = '0.62 0.42 0.08'
+const GREY = '0.38 0.42 0.45'
+const TRACK = '0.89 0.91 0.92'
+const HAIRLINE = '0.85 0.87 0.88'
+const RED = '0.62 0.13 0.13'
+const RED_PANEL = '0.985 0.95 0.94'
+const RED_BORDER = '0.93 0.80 0.77'
+const GREEN_PANEL = '0.94 0.97 0.95'
+const GREEN_BORDER = '0.72 0.85 0.76'
+const WHITE = '1 1 1'
+// Watermark ink: a breath darker than the white page.
+const WATERMARK = '0.970 0.982 0.976'
 const PAGE_W = 595
 const PAGE_H = 842
-const MARGIN = 48
+const MARGIN = 64
 const RIGHT = PAGE_W - MARGIN
+
+const statusText = (text) => String(text || '').replace(' · ', ': ')
 
 class PdfReport {
   // logo: optional { width, height, rgb: Uint8Array } (HOREMOW logo,
-  // decoded by the page via canvas). Without it the sheet still
-  // downloads cleanly, just without the mark.
+  // decoded by the page via canvas, composited on white). Without
+  // it the sheet still downloads cleanly, just without the mark.
   constructor(subtitle, date, logo = null, meta = {}) {
     this.meta = meta || {}
+    this.date = date || ''
     this.pages = []
     this.ops = []
     this.logo = logo?.rgb?.length ? logo : null
-    // Corporate letterhead: small centred logo, organisation name,
-    // one report subtitle, generated date, then a rule. The
-    // conference name appears only in that subtitle on a
-    // per-conference sheet (never repeated as a section heading).
-    const top = PAGE_H - 52
     this.certificateBackground()
+    // Letterhead hierarchy from the sample: centred logo, serif
+    // organisation name, gold (HOREMOW), green report subtitle,
+    // generated date, double gold rule, then Name | Zone columns.
+    // The conference name appears only in that subtitle on a
+    // per-conference sheet (never repeated as a section heading).
     if (this.logo) {
-      this.ops.push(`q 38 0 0 38 ${(PAGE_W - 38) / 2} ${top - 38} cm /Im1 Do Q`)
+      this.ops.push(`q 56 0 0 56 ${(PAGE_W - 56) / 2} ${PAGE_H - 94} cm /Im1 Do Q`)
     }
-    this.centered(top - 56, 'HOLINESS REVIVAL MOVEMENT WORLDWIDE (HOREMOW)', 14.5, true, BROWN)
-    this.centered(top - 76, subtitle, 13, true, GREEN)
-    this.centered(top - 92, `Generated ${date || ''}`, 9.5, false, GREY)
-    // Confidential identity block: whose sheet this is, plus the
-    // unique report ID and server-signed verification code bound to
-    // the name, zone and numbers below (backend/lib/report.js).
-    let lineY = top - 108
-    this.centered(lineY, 'C O N F I D E N T I A L', 8.5, true, RED)
-    lineY -= 16
-    const identity = [
-      this.meta.name ? `Name: ${this.meta.name}` : '',
-      this.meta.zone ? `Zone: ${this.meta.zone}` : '',
-    ].filter(Boolean).join('  |  ')
-    if (identity) { this.centered(lineY, identity, 11, true, BROWN); lineY -= 15 }
-    const marks = [
-      this.meta.reportId ? `Report ID: ${this.meta.reportId}` : '',
-      this.meta.verificationCode ? `Verification: ${this.meta.verificationCode}` : '',
-    ].filter(Boolean).join('  |  ')
-    if (marks) { this.centered(lineY, marks, 8.5, false, GREY); lineY -= 13 }
-    this.ops.push(`${GOLD} rg ${MARGIN} ${lineY} ${RIGHT - MARGIN} 1.6 re f`)
-    this.ops.push(`${BROWN} rg ${MARGIN} ${lineY - 3} ${RIGHT - MARGIN} 0.7 re f`)
-    this.y = lineY - 26
+    this.centered(PAGE_H - 118, 'Holiness Revival Movement Worldwide', 24, true, NAVY, 'serif')
+    this.centered(PAGE_H - 136, '(HOREMOW)', 12, true, GOLD)
+    this.centered(PAGE_H - 162, subtitle, 18.5, true, GREEN, 'serif')
+    this.centered(PAGE_H - 179, `Generated ${this.date}`, 10.5, false, GREY)
+    const ruleY = PAGE_H - 192
+    this.ops.push(`${GOLD} rg ${MARGIN} ${ruleY} ${RIGHT - MARGIN} 1.4 re f`)
+    this.ops.push(`${GOLD_LIGHT} rg ${MARGIN} ${ruleY - 3.5} ${RIGHT - MARGIN} 0.7 re f`)
+    const labelY = ruleY - 21
+    this.text(MARGIN, labelY, 'Name', 10, false, GREY)
+    this.text(PAGE_W / 2 - 12, labelY, 'Zone', 10, false, GREY)
+    this.text(MARGIN, labelY - 19, this.meta.name || 'HOREMOW Member', 14.5, true, NAVY)
+    this.text(PAGE_W / 2 - 12, labelY - 19, this.meta.zone || '-', 14.5, true, NAVY)
+    this.ops.push(`${HAIRLINE} rg ${MARGIN} ${labelY - 31} ${RIGHT - MARGIN} 0.8 re f`)
+    this.y = labelY - 57
   }
-  centered(y, value, size, bold = false, colour) {
-    // Helvetica average glyph width is close enough to centre a
-    // letterhead line; capitals run wider than lowercase.
+  textWidth(value, size, bold, serif) {
     const text = String(value ?? '')
-    const width = [...text].reduce(
-      (sum, ch) => sum + (ch === ' ' ? 0.28 : ch === ch.toUpperCase() && /[A-Z]/.test(ch) ? 0.68 : 0.52),
+    const factor = serif ? 0.92 : 1
+    return [...text].reduce(
+      (sum, ch) =>
+        sum + (ch === ' ' ? 0.28 : /[A-Z]/.test(ch) ? 0.72 : /[0-9]/.test(ch) ? 0.667 : 0.55),
       0,
-    ) * size * (bold ? 1.04 : 1)
-    this.text(Math.max(MARGIN, (PAGE_W - width) / 2), y, text, size, bold, colour)
+    ) * size * (bold ? 1.03 : 1) * factor
+  }
+  text(x, y, value, size = 11, bold = false, colour = NAVY, font = 'sans') {
+    const name = font === 'serif' ? (bold ? 'F4' : 'F3') : bold ? 'F2' : 'F1'
+    this.ops.push(
+      `BT ${colour} rg /${name} ${size} Tf ${round(x)} ${round(y)} Td (${pdfText(value)}) Tj ET`,
+    )
+  }
+  centered(y, value, size, bold = false, colour = NAVY, font = 'sans') {
+    const width = this.textWidth(value, size, bold, font === 'serif')
+    this.text(Math.max(44, (PAGE_W - width) / 2), y, value, size, bold, colour, font)
+  }
+  rightText(right, y, value, size, bold = false, colour = NAVY, font = 'sans') {
+    this.text(right - this.textWidth(value, size, bold, font === 'serif'), y, value, size, bold, colour, font)
+  }
+  circle(cx, cy, r, colour, strokeWidth = 0) {
+    const k = 0.5523 * r
+    const path =
+      `${round(cx + r)} ${round(cy)} m ` +
+      `${round(cx + r)} ${round(cy + k)} ${round(cx + k)} ${round(cy + r)} ${round(cx)} ${round(cy + r)} c ` +
+      `${round(cx - k)} ${round(cy + r)} ${round(cx - r)} ${round(cy + k)} ${round(cx - r)} ${round(cy)} c ` +
+      `${round(cx - r)} ${round(cy - k)} ${round(cx - k)} ${round(cy - r)} ${round(cx)} ${round(cy - r)} c ` +
+      `${round(cx + k)} ${round(cy - r)} ${round(cx + r)} ${round(cy - k)} ${round(cx + r)} ${round(cy)} c`
+    this.ops.push(
+      strokeWidth
+        ? `q ${colour} RG ${strokeWidth} w ${path} S Q`
+        : `${colour} rg ${path} f`,
+    )
   }
   certificateBackground() {
-    // Ancient brown paper with a certificate border on every page:
-    // aged parchment fill, darker burnt edges, subtle fibre speckles,
-    // then a double-rule border (thick brown outside, fine gold
-    // inside) with diamond corner ornaments. No background
-    // watermark text - the sheet stays clean and readable.
-    this.ops.push(`${PAPER} rg 0 0 ${PAGE_W} ${PAGE_H} re f`)
-    // Aged edges: soft darker bands fading in from each side.
-    for (let i = 0; i < 5; i += 1) {
-      const inset = i * 7
-      const tone = i % 2 ? PAPER_EDGE : PAPER_DEEP
-      this.ops.push(`${tone} rg 0 ${inset} ${PAGE_W} 7 re f`)
-      this.ops.push(`${tone} rg 0 ${PAGE_H - inset - 7} ${PAGE_W} 7 re f`)
-      this.ops.push(`${tone} rg ${inset} 0 7 ${PAGE_H} re f`)
-      this.ops.push(`${tone} rg ${PAGE_W - inset - 7} 0 7 ${PAGE_H} re f`)
+    // White page, faint HOREMOW watermarks behind everything, then
+    // the premium certificate border: navy outer rule, gold lattice
+    // band, fine inner rules, corner medallions and microtext.
+    this.ops.push(`${WHITE} rg 0 0 ${PAGE_W} ${PAGE_H} re f`)
+    this.watermarks()
+    // Gold lattice band between the outer and inner rules.
+    const band = (x, y, w, h) => {
+      this.ops.push(`q ${x} ${y} ${w} ${h} re W n ${GOLD_LIGHT} RG 0.45 w`)
+      for (let d = -h; d < w + h; d += 11) {
+        this.ops.push(`${round(x + d)} ${y} m ${round(x + d + h)} ${y + h} l S`)
+        this.ops.push(`${round(x + d)} ${y + h} m ${round(x + d + h)} ${y} l S`)
+      }
+      this.ops.push('Q')
     }
-    // Deterministic fibre speckles so every sheet ages the same way.
-    let seed = 20261227
-    const rand = () => {
-      seed = (seed * 1103515245 + 12345) % 2147483648
-      return seed / 2147483648
-    }
-    for (let i = 0; i < 260; i += 1) {
-      const x = Math.round(30 + rand() * (PAGE_W - 60))
-      const y = Math.round(30 + rand() * (PAGE_H - 60))
-      const size = rand() > 0.85 ? 2 : 1
-      this.ops.push(`${rand() > 0.5 ? PAPER_DEEP : PAPER_EDGE} rg ${x} ${y} ${size} ${size} re f`)
-    }
-    // Certificate border: thick brown rule, fine gold rule inside it,
-    // and a second hairline, with diamond ornaments at the corners.
+    band(21, PAGE_H - 41, PAGE_W - 42, 20)
+    band(21, 21, PAGE_W - 42, 20)
+    band(21, 41, 20, PAGE_H - 82)
+    band(PAGE_W - 41, 41, 20, PAGE_H - 82)
     const strokeRect = (inset, width, colour) => {
       this.ops.push(
         `q ${colour} RG ${width} w ${inset} ${inset} ${PAGE_W - inset * 2} ${PAGE_H - inset * 2} re S Q`,
       )
     }
-    strokeRect(22, 3.2, BROWN)
-    strokeRect(29, 1.1, GOLD)
-    strokeRect(34, 0.6, BROWN)
-    const diamond = (cx, cy) => {
-      this.ops.push(
-        `${GOLD} rg ${cx} ${cy + 7} m ${cx + 7} ${cy} l ${cx} ${cy - 7} l ${cx - 7} ${cy} l f`,
-      )
-      this.ops.push(`${BROWN} rg ${cx - 2} ${cy - 2} 4 4 re f`)
+    strokeRect(17, 3.4, NAVY)
+    strokeRect(21.5, 0.9, GOLD)
+    strokeRect(40.5, 0.9, GOLD)
+    strokeRect(44, 0.6, GOLD_LIGHT)
+    // Corner medallions: navy disc, gold ring, white centre.
+    for (const [cx, cy] of [[20, 20], [PAGE_W - 20, 20], [20, PAGE_H - 20], [PAGE_W - 20, PAGE_H - 20]]) {
+      this.circle(cx, cy, 13, NAVY)
+      this.circle(cx, cy, 9.5, GOLD)
+      this.circle(cx, cy, 6, WHITE)
+      this.circle(cx, cy, 2.6, NAVY)
     }
-    diamond(22, 22)
-    diamond(PAGE_W - 22, 22)
-    diamond(22, PAGE_H - 22)
-    diamond(PAGE_W - 22, PAGE_H - 22)
-    diamond(PAGE_W / 2, 22)
-    diamond(PAGE_W / 2, PAGE_H - 22)
+    // Microtext inside the top and bottom rules, as on the sample.
+    const micro = Array(6).fill('HOREMOW - MY DIVINE ASSIGNMENT').join(' - ') + ' -'
+    this.centered(PAGE_H - 50, micro, 4.3, false, GOLD)
+    this.centered(47, micro, 4.3, false, GOLD)
   }
-  text(x, y, value, size = 11, bold = false, colour = INK) {
-    this.ops.push(
-      `BT ${colour} rg /${bold ? 'F2' : 'F1'} ${size} Tf ${x} ${y} Td (${pdfText(value)}) Tj ET`,
-    )
+  watermarks() {
+    // Faint HOREMOW repeated behind the whole sheet, gently angled
+    // and offset row to row. Ink sits a breath below white so the
+    // marks never compete with the report itself.
+    const angle = (-22 * Math.PI) / 180
+    const cos = round(Math.cos(angle), 4)
+    const sin = round(Math.sin(angle), 4)
+    this.ops.push(`q 45 45 ${PAGE_W - 90} ${PAGE_H - 90} re W n`)
+    let row = 0
+    for (let y = 110; y <= PAGE_H - 80; y += 84, row += 1) {
+      const offset = row % 2 ? 190 : 30
+      for (let x = offset; x < PAGE_W - 80; x += 300) {
+        this.ops.push(
+          `BT ${WATERMARK} rg /F2 38 Tf ${cos} ${sin} ${-sin} ${cos} ${x} ${y} Tm (HOREMOW) Tj ET`,
+        )
+      }
+    }
+    this.ops.push('Q')
   }
   bar(x, y, width, percent) {
     const filled = Math.min(100, Math.max(0, num(percent))) / 100
-    this.ops.push(`${TRACK} rg ${x} ${y} ${width} 6 re f`)
-    if (filled > 0) this.ops.push(`${GREEN} rg ${x} ${y} ${Math.round(width * filled)} 6 re f`)
+    const h = 7
+    this.ops.push(`${TRACK} rg ${x} ${y} ${width} ${h} re f`)
+    this.circle(x, y + h / 2, h / 2, TRACK)
+    this.circle(x + width, y + h / 2, h / 2, TRACK)
+    if (filled > 0) {
+      const w = Math.max(h, Math.round(width * filled))
+      this.ops.push(`${GREEN_DEEP} rg ${x} ${y} ${w} ${h} re f`)
+      this.circle(x, y + h / 2, h / 2, GREEN_DEEP)
+      this.circle(x + w, y + h / 2, h / 2, GREEN_DEEP)
+    }
   }
   ensure(space) {
-    if (this.y - space >= MARGIN + 16) return
+    if (this.y - space >= 64) return
     this.pages.push(this.ops)
     this.ops = []
     this.certificateBackground()
-    this.y = PAGE_H - MARGIN - 12
+    this.y = PAGE_H - 84
   }
   classificationBanner(conference) {
     const award = reportClassification(conference?.percent)
     if (!award) return
-    this.ensure(64)
-    const top = this.y + 8
-    const height = 48
-    // Framed award panel inside the certificate: deep parchment fill,
-    // gold rule, classification centred large, verdict beneath it.
-    this.ops.push(`${PAPER_DEEP} rg ${MARGIN} ${top - height} ${RIGHT - MARGIN} ${height} re f`)
+    this.ensure(86)
+    const top = this.y
+    const height = 50
+    const below = award.short === 'Below target'
     this.ops.push(
-      `q ${GOLD} RG 1.1 w ${MARGIN} ${top - height} ${RIGHT - MARGIN} ${height} re S Q`,
+      `${below ? RED_PANEL : GREEN_PANEL} rg ${MARGIN} ${top - height} ${RIGHT - MARGIN} ${height} re f`,
     )
     this.ops.push(
-      `q ${BROWN} RG 0.5 w ${MARGIN + 4} ${top - height + 4} ${RIGHT - MARGIN - 8} ${height - 8} re S Q`,
+      `q ${below ? RED_BORDER : GREEN_BORDER} RG 0.8 w ${MARGIN} ${top - height} ${RIGHT - MARGIN} ${height} re S Q`,
     )
-    const colour = award.short === 'Below target' ? RED : GREEN
-    this.centered(top - 22, award.label, award.label.length > 16 ? 14 : 17, true, colour)
-    this.centered(top - 39, award.message, 9.5, false, BROWN)
-    this.y = top - height - 20
+    this.ops.push(`${below ? RED : GREEN} rg ${MARGIN} ${top - height} 5 ${height} re f`)
+    this.centered(top - 22, award.label, award.label.length > 16 ? 15.5 : 18, true, below ? RED : GREEN, 'serif')
+    this.centered(top - 39, award.message, 10, false, NAVY)
+    this.y = top - height - 24
   }
   conference(conference, { showLabel = true } = {}) {
     const status = conferenceStatus(conference)
-    this.ensure(90)
-    this.text(MARGIN, this.y, showLabel ? conference.label || 'Conference' : 'Overall progress', 17, true, BROWN)
-    this.text(RIGHT - 70, this.y, pct(conference.percent), 20, true, GREEN)
-    this.y -= 16
-    if (conference.startDate || conference.endDate) {
-      this.text(MARGIN, this.y, `${conference.startDate || '-'} to ${conference.endDate || '-'}`, 10, false, GREY)
-    }
-    this.text(RIGHT - 170, this.y, status.text, 10, true, status.met ? GREEN : AMBER)
-    this.y -= 14
+    this.ensure(120)
+    this.text(MARGIN, this.y, showLabel ? conference.label || 'Conference' : 'Overall progress', 20, true, NAVY, 'serif')
+    this.rightText(RIGHT, this.y, pct(conference.percent), 32, true, GREEN_DEEP)
+    this.y -= 17
+    const sub = showLabel && (conference.startDate || conference.endDate)
+      ? `${conference.startDate || '-'} to ${conference.endDate || '-'} - ${statusText(status.text)}`
+      : statusText(status.text)
+    this.text(MARGIN, this.y, sub, 10.5, false, status.met ? GREEN : AMBER)
+    this.y -= 15
     this.bar(MARGIN, this.y, RIGHT - MARGIN, conference.percent)
-    this.y -= 24
+    this.y -= 26
     this.classificationBanner(conference)
     for (const component of conference.components || []) {
-      this.ensure(38)
+      this.ensure(40)
       const s = componentStatus(component)
-      this.text(MARGIN, this.y, component.label, 11, true)
-      this.text(230, this.y, componentAmount(component), 11)
-      this.text(365, this.y, pct(component.percent), 11, true, GREEN)
-      this.text(410, this.y, s.text, 9.5, true, s.met ? GREEN : AMBER)
-      this.y -= 10
+      this.text(MARGIN, this.y, component.label, 13, true, NAVY)
+      this.text(238, this.y, componentAmount(component), 12, false, NAVY)
+      this.rightText(392, this.y, pct(component.percent), 12.5, true, GREEN_DEEP)
+      this.rightText(RIGHT, this.y, statusText(s.text), 10.5, true, s.met ? GREEN : s.met === false ? AMBER : GREY)
+      this.y -= 12
       this.bar(MARGIN, this.y, RIGHT - MARGIN, component.percent)
-      this.y -= 22
+      this.y -= 24
     }
-    this.y -= 10
+    this.y -= 6
   }
   summary(conferences) {
-    this.ensure(40 + conferences.length * 20)
-    this.text(MARGIN, this.y, 'All conferences at a glance', 15, true, BROWN)
-    this.y -= 22
+    this.ensure(48 + conferences.length * 22)
+    this.text(MARGIN, this.y, 'All conferences at a glance', 17, true, NAVY, 'serif')
+    this.y -= 26
     for (const conference of conferences) {
       const award = reportClassification(conference.percent)
-      this.text(MARGIN, this.y, conference.label, 11, true)
-      this.text(330, this.y, pct(conference.percent), 11, true, GREEN)
+      this.text(MARGIN, this.y, conference.label, 12, true, NAVY)
+      this.rightText(392, this.y, pct(conference.percent), 12.5, true, GREEN_DEEP)
       if (award) {
-        this.text(390, this.y, award.short, 10, true, award.short === 'Below target' ? RED : GREEN)
+        this.rightText(RIGHT, this.y, award.short, 11, true, award.short === 'Below target' ? RED : GREEN)
       }
-      this.y -= 20
+      this.y -= 22
     }
-    this.y -= 12
+    this.y -= 14
+  }
+  seal(cx, cy, r) {
+    // Gold serrated seal with ribbons, green face, ring text and
+    // the generated date, as on the sample.
+    for (const dir of [-1, 1]) {
+      const x0 = cx + dir * r * 0.42
+      const x1 = cx + dir * r * 0.92
+      this.ops.push(
+        `${GREEN_DEEP} rg ${round(x0)} ${round(cy - r * 0.55)} m ${round(x1)} ${round(cy - r * 0.55)} l ` +
+          `${round(x1 + dir * 6)} ${round(cy - r * 1.42)} l ${round((x0 + x1) / 2 + dir * 3)} ${round(cy - r * 1.18)} l ` +
+          `${round(x0 - dir * 8)} ${round(cy - r * 1.42)} l f`,
+      )
+    }
+    let star = ''
+    const points = 36
+    for (let i = 0; i <= points * 2; i += 1) {
+      const angle = (i / (points * 2)) * Math.PI * 2
+      const radius = i % 2 ? r * 0.93 : r
+      star += `${round(cx + Math.cos(angle) * radius)} ${round(cy + Math.sin(angle) * radius)} ${i ? 'l' : 'm'} `
+    }
+    this.ops.push(`${GOLD_LIGHT} rg ${star}f`)
+    this.circle(cx, cy, r * 0.86, GOLD)
+    this.circle(cx, cy, r * 0.80, GREEN_DEEP)
+    this.circle(cx, cy, r * 0.62, GOLD, 0.8)
+    this.arcText(cx, cy, r * 0.71, 'HOLINESS REVIVAL MOVEMENT', 5.7, true)
+    this.arcText(cx, cy, r * 0.71, 'WORLDWIDE', 5.7, false)
+    this.centeredAt(cx, cy + r * 0.30, '* * *', 8, true, GOLD_LIGHT)
+    this.centeredAt(cx, cy + r * 0.04, 'HOREMOW', 13, true, '0.96 0.90 0.74', 'serif')
+    this.ops.push(`${GOLD_LIGHT} rg ${round(cx - r * 0.34)} ${round(cy - r * 0.10)} ${round(r * 0.68)} 0.9 re f`)
+    this.centeredAt(cx, cy - r * 0.30, sealDate(this.date), 8.5, true, '0.96 0.90 0.74')
+  }
+  centeredAt(cx, y, value, size, bold, colour, font = 'sans') {
+    this.text(cx - this.textWidth(value, size, bold, font === 'serif') / 2, y, value, size, bold, colour, font)
+  }
+  arcText(cx, cy, radius, value, size, top) {
+    const chars = [...value]
+    const spread = top ? 2.35 : 1.15
+    chars.forEach((ch, i) => {
+      const t = chars.length === 1 ? 0.5 : i / (chars.length - 1)
+      const angle = top
+        ? Math.PI / 2 + spread / 2 - t * spread
+        : -Math.PI / 2 - spread / 2 + t * spread
+      const x = cx + Math.cos(angle) * radius
+      const y = cy + Math.sin(angle) * radius
+      const rotate = top ? angle - Math.PI / 2 : angle + Math.PI / 2
+      const cos = round(Math.cos(rotate), 4)
+      const sin = round(Math.sin(rotate), 4)
+      this.ops.push(
+        `BT 0.96 0.90 0.74 rg /F2 ${size} Tf ${cos} ${sin} ${-sin} ${cos} ${round(x)} ${round(y)} Tm (${pdfText(ch)}) Tj ET`,
+      )
+    })
+  }
+  finishSection() {
+    // Anchor the verification/seal block low on the sheet, as on
+    // the sample, instead of crowding it under the last row.
+    this.y = Math.min(this.y, 252)
+    this.ensure(152)
+    const top = this.y
+    this.ops.push(`${GOLD_LIGHT} rg ${MARGIN} ${top} ${RIGHT - MARGIN} 0.9 re f`)
+    this.text(MARGIN, top - 42, 'Verification', 10.5, false, GREY)
+    this.text(MARGIN, top - 62, this.meta.verificationCode || '-', 15, true, NAVY)
+    if (this.meta.reportId) {
+      this.text(MARGIN, top - 80, `Report ID ${this.meta.reportId}`, 9, false, GREY)
+    }
+    this.text(MARGIN, top - 128, 'MY DIVINE ASSIGNMENT', 12.5, true, GREEN, 'serif')
+    this.text(MARGIN, top - 146, 'HOREMOW Assignment Tracker', 10, false, GREY)
+    this.seal(RIGHT - 60, top - 78, 50)
+    this.y = top - 170
   }
   build() {
-    this.ensure(30)
-    this.text(MARGIN, this.y, 'MY DIVINE ASSIGNMENT - HOREMOW Assignment Tracker', 9, false, GREY)
+    this.finishSection()
     this.pages.push(this.ops)
-    // Footer on every page: confidential mark, identity, report ID
-    // and verification code, plus a microtext line repeating the ID.
+    // Footer on every page, centred as on the sample. Confidential
+    // identity also rides in the PDF metadata and verification code.
     this.pages.forEach((ops, i) => {
       const footer = [
-        'CONFIDENTIAL',
-        this.meta.name || '',
+        this.meta.name || 'HOREMOW Member',
         this.meta.zone || '',
-        this.meta.reportId || '',
-        this.meta.verificationCode ? `Verification ${this.meta.verificationCode}` : '',
         `Page ${i + 1} of ${this.pages.length}`,
-      ].filter(Boolean).join(' | ')
-      ops.push(`BT ${GREY} rg /F1 8 Tf ${MARGIN} 46 Td (${pdfText(footer)}) Tj ET`)
-      if (this.meta.reportId) {
-        const micro = Array(6).fill(this.meta.reportId).join('   ')
-        ops.push(`BT ${PAPER_EDGE} rg /F1 6 Tf ${MARGIN} 38 Td (${pdfText(micro)}) Tj ET`)
-      }
+      ].filter(Boolean).join('  |  ')
+      const width = this.textWidth(footer, 8.5, false, false)
+      ops.push(
+        `BT ${GREY} rg /F1 8.5 Tf ${round((PAGE_W - width) / 2)} 58 Td (${pdfText(footer)}) Tj ET`,
+      )
     })
     const objects = []
     const add = (body) => objects.push(body)
     add('<< /Type /Catalog /Pages 2 0 R >>')
-    const firstPageId = this.logo ? 6 : 5
+    const firstPageId = this.logo ? 8 : 7
     const pageIds = this.pages.map((_, i) => firstPageId + i * 2)
     add(`<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`)
     add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
     add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>')
+    add('<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>')
+    add('<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >>')
     if (this.logo) {
       add({
         dict:
@@ -325,12 +431,12 @@ class PdfReport {
         bytes: this.logo.rgb,
       })
     }
-    const xobject = this.logo ? ' /XObject << /Im1 5 0 R >>' : ''
+    const xobject = this.logo ? ' /XObject << /Im1 7 0 R >>' : ''
     this.pages.forEach((ops, i) => {
       const contentId = firstPageId + 1 + i * 2
       add(
         `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] ` +
-          `/Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xobject} >> /Contents ${contentId} 0 R >>`,
+          `/Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >>${xobject} >> /Contents ${contentId} 0 R >>`,
       )
       const stream = ops.join('\n')
       add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`)
@@ -374,6 +480,15 @@ class PdfReport {
     }
     return pdf
   }
+}
+
+const round = (value, places = 2) => Math.round(value * 10 ** places) / 10 ** places
+
+// "December 27, 2026" -> "27 DEC 2026" for the seal face.
+const sealDate = (date) => {
+  const match = String(date || '').match(/([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})/)
+  if (!match) return String(date || '').toUpperCase()
+  return `${match[2]} ${match[1].slice(0, 3).toUpperCase()} ${match[3]}`
 }
 
 const conferenceYear = (conference) => {
